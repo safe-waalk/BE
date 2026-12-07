@@ -102,14 +102,23 @@ CREATE TABLE IF NOT EXISTS safety_bell (
     geom    GEOMETRY(Point, 4326)
 );
 
+-- 위험 신고. 허용값은 ReportController(VALID_CATEGORIES, VALID_SEVERITIES)와 같다.
+-- category·severity는 DB에서는 NULL을 허용한다(API는 category를 필수로 받지만 ReportService는 NULL도 저장한다).
+-- 이미 만들어진 DB는 CREATE TABLE IF NOT EXISTS가 건드리지 않으므로 db/migrations/2026-12-07-report-constraints.sql로 맞춘다.
 CREATE TABLE IF NOT EXISTS report (
-    id         BIGSERIAL PRIMARY KEY,
-    content    TEXT NOT NULL,
-    category   VARCHAR(30),
-    severity   VARCHAR(10),
-    status     VARCHAR(20) DEFAULT 'PENDING',
-    geom       GEOMETRY(Point, 4326),
-    created_at TIMESTAMP DEFAULT now()
+    id          BIGSERIAL PRIMARY KEY,
+    content     TEXT NOT NULL,
+    category    VARCHAR(30),
+    severity    VARCHAR(10),
+    status      VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    geom        GEOMETRY(Point, 4326) NOT NULL,
+    created_at  TIMESTAMPTZ DEFAULT now(),
+    reviewed_at TIMESTAMPTZ,            -- 검토(APPROVED/REJECTED) 시각. 검토 전에는 NULL
+    CONSTRAINT report_status_check CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    CONSTRAINT report_category_check CHECK (category IN (
+        'LIGHTING', 'CCTV', 'SUSPICIOUS_AREA', 'ROAD_ENVIRONMENT', 'CRIME_RISK',
+        'NOISE_GROUP', 'WOMEN_SAFETY', 'FALSE_REPORT', 'PRIVACY_RISK', 'ETC')),
+    CONSTRAINT report_severity_check CHECK (severity IN ('HIGH', 'MEDIUM', 'LOW'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_crime_zone_geom ON crime_zone     USING GIST (geom);
