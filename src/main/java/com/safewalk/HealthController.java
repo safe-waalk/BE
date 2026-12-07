@@ -15,6 +15,13 @@ public class HealthController {
 		this.jdbcTemplate = jdbcTemplate;
 	}
 
+	/** liveness: 프로세스가 요청을 받을 수 있는지만 본다. DB를 건드리지 않아 DB 장애 때 재시작 루프를 만들지 않는다 */
+	@GetMapping("/api/health")
+	public Map<String, Object> live() {
+		return Map.of("status", "ok");
+	}
+
+	/** readiness: DB 연결까지 확인한다. 실패하면 503(GlobalExceptionHandler) */
 	@GetMapping("/api/health/db")
 	public Map<String, Object> checkDb() {
 		// DB 버전 같은 내부 정보는 내보내지 않는다(공개 헬스체크)

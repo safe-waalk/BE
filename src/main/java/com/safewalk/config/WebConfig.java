@@ -38,7 +38,8 @@ public class WebConfig implements WebMvcConfigurer {
                 .addPathPatterns("/api/reports");
         registry.addInterceptor(new RateLimitInterceptor("지도 조회", rateLimit.mapPerMinute(), 60_000, clock,
                         Set.of("GET", "HEAD")))
-                .addPathPatterns("/api/safety/**", "/api/climate/**", "/api/reports", "/api/health/**");
+                .addPathPatterns("/api/safety/**", "/api/climate/**", "/api/reports");
+        // 헬스체크(/api/health/**)는 플랫폼 프로브가 자주 부르므로 제한하지 않는다
     }
 
     @Override

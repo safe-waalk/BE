@@ -66,7 +66,7 @@ docker compose up --build      # 또는 Docker로
 
 ```
 src/main/java/com/safewalk/
-├─ HealthController.java   DB 헬스체크
+├─ HealthController.java   헬스체크 (liveness / DB readiness)
 ├─ config/                 CORS, 요청 제한, 본문 상한, 보안 헤더, 에러 처리, 서비스 지역
 ├─ safety/                 안전 인프라 조회 (summary / layers / score)
 ├─ route/                  도보 경로 탐색
@@ -97,7 +97,8 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 | GET | `/api/climate/alert` | `scenario` (`NONE`/`HEAT`/`RAIN`) | 경보 문구·추천 모드 (`simulated: true`) |
 | POST | `/api/reports` | 본문: `content`, `lat`, `lng`, `category`, `severity`(선택) | 신고 등록 (201) |
 | GET | `/api/reports` | 없음 | 검토 완료(`APPROVED`) 신고 최근 100건 |
-| GET | `/api/health/db` | 없음 | DB 연결 확인 (`{"status":"ok"}`) |
+| GET | `/api/health` | 없음 | liveness. DB를 건드리지 않고 바로 `{"status":"ok"}` |
+| GET | `/api/health/db` | 없음 | readiness. DB 연결 확인 (`{"status":"ok"}`, 실패 시 503) |
 | GET | `/api/health/db/counts` | 없음 | 공개 레이어 대략적 행 수 |
 
 ### 엔드포인트별 규칙
@@ -184,7 +185,8 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 
 | 항목 | 내용 |
 |---|---|
-| 요청 제한 (IP별, 분당) | `/api/route` 60, `POST /api/reports` 5, 지도 조회(`/api/safety/**`·`/api/climate/**`·`GET /api/reports`·`/api/health/**` 합산) 300. 초과 시 429 + `Retry-After`. 단일 인스턴스 기준 |
+| 요청 제한 (IP별, 분당) | `/api/route` 60, `POST /api/reports` 5, 지도 조회(`/api/safety/**`·`/api/climate/**`·`GET /api/reports` 합산) 300. 초과 시 429 + `Retry-After`. 단일 인스턴스 기준. `/api/health/**`는 제한하지 않는다 |
+| 헬스체크 | 플랫폼 liveness 프로브는 `/api/health`(DB 미접속), readiness 프로브는 `/api/health/db` |
 | 클라이언트 IP | `server.forward-headers-strategy=native`. Tomcat은 사설·루프백 대역 프록시의 `X-Forwarded-For`만 믿는다 |
 | CORS | 기본 닫힘. `SAFEWALK_CORS_ALLOWED_ORIGINS` 설정 시 `/api/**`에 `GET`·`POST`·`OPTIONS` 허용 |
 | 요청 본문 | 16KB 상한. `Content-Length` 초과 시 413 |
