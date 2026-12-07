@@ -17,7 +17,8 @@ CREATE INDEX ON _sf_bell  USING GIST (g);
 CREATE INDEX ON _sf_crime USING GIST (g);
 ANALYZE _sf_cctv; ANALYZE _sf_light; ANALYZE _sf_bell; ANALYZE _sf_crime;
 
-DROP TABLE IF EXISTS way_safety_features;
+-- 02-score.sql의 함수가 이 테이블 행 타입에 의존하므로 같이 지운다(02-score.sql이 다시 만든다). 두 번째 실행부터 필요
+DROP TABLE IF EXISTS way_safety_features CASCADE;
 CREATE TABLE way_safety_features (
     gid            BIGINT PRIMARY KEY,
     length_m       DOUBLE PRECISION NOT NULL,
