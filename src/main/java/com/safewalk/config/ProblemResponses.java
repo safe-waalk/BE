@@ -25,6 +25,7 @@ final class ProblemResponses {
         response.setStatus(code.status().value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setHeader("Cache-Control", CacheControlAdvice.NO_STORE);
         String json = "{\"type\":\"about:blank\""
                 + ",\"title\":" + quote(code.status().getReasonPhrase())
                 + ",\"status\":" + code.status().value()

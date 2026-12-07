@@ -190,7 +190,8 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 | 클라이언트 IP | `server.forward-headers-strategy=native`. Tomcat은 사설·루프백 대역 프록시의 `X-Forwarded-For`만 믿는다 |
 | CORS | 기본 닫힘. `SAFEWALK_CORS_ALLOWED_ORIGINS` 설정 시 `/api/**`에 `GET`·`POST`·`OPTIONS` 허용 |
 | 요청 본문 | 16KB 상한. `Content-Length` 초과 시 413 |
-| 보안 헤더 | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Cache-Control: no-store` |
+| 보안 헤더 | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` |
+| 캐시 (`Cache-Control`) | 공개 지도 데이터 GET(`/api/safety/layers`, `/api/safety/summary`, `/api/safety/score`, `/api/climate/shelters`, `/api/climate/flood-zones`)은 `public, max-age=300`. 경로·신고·헬스체크·경보와 모든 에러 응답은 `no-store`. `CacheControlAdvice` 한 곳에서 정한다 |
 | DB 연결 | 기본 `sslmode=require`. 쿼리 8초 상한, 커넥션 풀 10 |
 | DB 권한 | Supabase public 테이블에 RLS 적용 (`db/security/enable-rls.sql`) |
 | 컨테이너 | non-root 사용자로 실행 |
