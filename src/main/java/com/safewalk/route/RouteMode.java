@@ -29,8 +29,21 @@ public enum RouteMode {
      * 통째로 읽지 않기 위함이다. envelope 값은 서버가 계산한 double이라 외부 문자열이 섞이지 않는다.
      */
     String edgesSql(SearchEnvelope envelope) {
-        return "SELECT gid AS id, source, target, " + costExpression + " AS cost, "
-                + reverseCostExpression + " AS reverse_cost FROM ways"
+        return edgesSql(envelope, false);
+    }
+
+    /**
+     * night이면 폭염(HEAT) 경로에서 보행자 지하보도에 비용을 더 얹어 피한다. 낮에는 지붕 있는 지하보도가 좋은 그늘이지만
+     * 밤 귀갓길에는 인적이 드문 지하 구간이 위험 요소라서다. 다른 모드는 낮밤 차이가 없다.
+     */
+    String edgesSql(SearchEnvelope envelope, boolean night) {
+        String nightFactor = night && this == HEAT
+                ? " * CASE WHEN underpass = 'PEDESTRIAN' THEN " + NIGHT_UNDERPASS_FACTOR + " ELSE 1 END"
+                : "";
+        return "SELECT gid AS id, source, target, " + costExpression + nightFactor + " AS cost, "
+                + reverseCostExpression + nightFactor + " AS reverse_cost FROM ways"
                 + " WHERE the_geom && " + envelope.toSql();
     }
+
+    static final int NIGHT_UNDERPASS_FACTOR = 10;
 }

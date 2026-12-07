@@ -4,6 +4,7 @@ import com.safewalk.route.dto.Coordinate;
 import com.safewalk.route.dto.RefugePoint;
 import com.safewalk.route.dto.RouteResponse;
 import com.safewalk.route.dto.RouteShelter;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -12,6 +13,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.ResultSet;
+import java.time.Clock;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -38,10 +42,26 @@ public class RouteService {
     // 연결성은 탐색 반경보다 조금 넓은 범위의 간선으로만 판단한다(서울 전역 연결 요소 계산을 피함).
     private static final double REFUGE_COMPONENT_MARGIN_M = 1_000.0;
 
-    private final NamedParameterJdbcTemplate jdbcTemplate;
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    // 야간: 20시 ~ 다음 날 6시 (서울 시각)
+    private static final LocalTime NIGHT_START = LocalTime.of(20, 0);
+    private static final LocalTime NIGHT_END = LocalTime.of(6, 0);
 
+    private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final Clock clock;
+
+    @Autowired
     public RouteService(NamedParameterJdbcTemplate jdbcTemplate) {
+        this(jdbcTemplate, Clock.system(SEOUL));
+    }
+
+    RouteService(NamedParameterJdbcTemplate jdbcTemplate, Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
+        this.clock = clock;
+    }
+
+    static boolean isNight(LocalTime t) {
+        return !t.isBefore(NIGHT_START) || t.isBefore(NIGHT_END);
     }
 
     public RouteResponse findRoute(
@@ -121,7 +141,7 @@ public class RouteService {
                 FROM route_edges e
                 CROSS JOIN LATERAL ST_DumpPoints(e.geom) AS p
                 ORDER BY e.seq, p.path[1]
-                """.formatted(routeMode.edgesSql(envelope));
+                """.formatted(routeMode.edgesSql(envelope, isNight(LocalTime.now(clock.withZone(SEOUL)))));
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("source", sourceId)
