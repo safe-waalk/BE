@@ -9,14 +9,19 @@ import com.safewalk.route.dto.RouteShelter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.ResultSet;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -58,17 +63,28 @@ public class RouteService {
     private static final LocalTime NIGHT_END = LocalTime.of(6, 0);
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final TransactionTemplate routeTransaction;
+    /** 경로 탐색 쿼리만의 시간 상한. 다른 쿼리는 전역 상한(spring.jdbc.template.query-timeout)을 그대로 쓴다 */
+    private final Duration routeStatementTimeout;
     private final Clock clock;
     /** 본 연결망(꼭짓점이 가장 많은 연결 요소) 번호. 첫 요청에서 한 번 읽어 둔다. 비어 있으면 component 정보가 없는 DB */
     private volatile Optional<Long> mainComponent;
 
     @Autowired
-    public RouteService(NamedParameterJdbcTemplate jdbcTemplate) {
-        this(jdbcTemplate, Clock.system(SEOUL));
+    public RouteService(NamedParameterJdbcTemplate jdbcTemplate,
+                        PlatformTransactionManager transactionManager,
+                        @Value("${safewalk.route.statement-timeout:${SAFEWALK_ROUTE_STATEMENT_TIMEOUT:5s}}")
+                        Duration routeStatementTimeout) {
+        this(jdbcTemplate, transactionManager, routeStatementTimeout, Clock.system(SEOUL));
     }
 
-    RouteService(NamedParameterJdbcTemplate jdbcTemplate, Clock clock) {
+    RouteService(NamedParameterJdbcTemplate jdbcTemplate, PlatformTransactionManager transactionManager,
+                 Duration routeStatementTimeout, Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
+        this.routeTransaction = new TransactionTemplate(transactionManager);
+        this.routeTransaction.setReadOnly(true);
+        this.routeTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.routeStatementTimeout = routeStatementTimeout;
         this.clock = clock;
     }
 
@@ -95,12 +111,39 @@ public class RouteService {
             double startLat, double startLng,
             double endLat, double endLng,
             String mode, boolean rainAlert) {
-
+        // 입력만으로 판단하는 검사는 DB에 닿기 전에 한다
         double straightM = SearchEnvelope.distanceMeters(startLat, startLng, endLat, endLng);
         if (straightM > MAX_ROUTE_DISTANCE_M) {
             throw new ApiException(ErrorCode.TOO_FAR,
                     "도보 경로는 직선거리 %dkm 이내에서만 찾을 수 있습니다".formatted((int) (MAX_ROUTE_DISTANCE_M / 1000)));
         }
+        // 트랜잭션 밖에서 먼저 읽어 둔다(component 컬럼이 없는 DB면 그 오류가 경로 트랜잭션을 깨뜨리지 않도록)
+        mainComponent();
+        // 시간 초과(SQLState 57014)는 QueryTimeoutException 등으로 그대로 올려 전역 처리기가 503 QUERY_TIMEOUT으로 답한다
+        return routeTransaction.execute(status -> {
+            applyRouteSessionSettings();
+            return findRouteInTransaction(startLat, startLng, endLat, endLng, mode, rainAlert);
+        });
+    }
+
+    /**
+     * 경로 탐색 트랜잭션 안에서만 유효한 설정(set_config(..., is_local := true) = SET LOCAL).
+     * - statement_timeout: 경로 쿼리 전용 상한. 트랜잭션이 끝나면 풀의 연결은 원래 값으로 돌아간다.
+     * - jit off: pgr_* 결과 행 수를 1000으로 추정해 계획 비용이 JIT 기준을 넘는데, 실제 행은 수백 개라
+     *   JIT 컴파일(수백 ms)이 실행 시간보다 길다.
+     */
+    private void applyRouteSessionSettings() {
+        jdbcTemplate.queryForList(
+                "SELECT set_config('statement_timeout', :timeout, true), set_config('jit', 'off', true)",
+                new MapSqlParameterSource("timeout", String.valueOf(Math.max(1, routeStatementTimeout.toMillis()))));
+    }
+
+    private RouteResponse findRouteInTransaction(
+            double startLat, double startLng,
+            double endLat, double endLng,
+            String mode, boolean rainAlert) {
+
+        double straightM = SearchEnvelope.distanceMeters(startLat, startLng, endLat, endLng);
 
         Snap source = findNearestNode(startLat, startLng);
         Snap target = findNearestNode(endLat, endLng);
