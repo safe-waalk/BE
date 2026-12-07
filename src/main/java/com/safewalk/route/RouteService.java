@@ -102,8 +102,14 @@ public class RouteService {
                     "도보 경로는 직선거리 %dkm 이내에서만 찾을 수 있습니다".formatted((int) (MAX_ROUTE_DISTANCE_M / 1000)));
         }
 
-        long sourceId = findNearestNode(startLat, startLng);
-        long targetId = findNearestNode(endLat, endLng);
+        Snap source = findNearestNode(startLat, startLng);
+        Snap target = findNearestNode(endLat, endLng);
+        long sourceId = source.nodeId();
+        long targetId = target.nodeId();
+        if (!inSameComponent(source, target)) {
+            // 본 연결망에만 스냅하므로 생기지 않아야 하지만, 서로 다른 연결 요소면 어느 범위로 찾아도 길이 없다
+            throw new ApiException(ErrorCode.ROUTE_NOT_FOUND, "두 지점 사이 경로를 찾을 수 없습니다");
+        }
         if (sourceId == targetId) {
             throw new ApiException(ErrorCode.TOO_CLOSE, "출발지와 도착지가 너무 가깝습니다");
         }
@@ -373,21 +379,30 @@ public class RouteService {
         return found;
     }
 
+    /** 스냅된 꼭짓점과 그 연결 요소 번호(component 정보가 없는 DB면 null). */
+    record Snap(long nodeId, Long component) {
+    }
+
+    /** 연결 요소를 아는 두 꼭짓점이 서로 다른 요소에 있으면 false. 모르면(null) 탐색을 막지 않는다. */
+    static boolean inSameComponent(Snap a, Snap b) {
+        return a.component() == null || b.component() == null || a.component().equals(b.component());
+    }
+
     /** 가장 가까운 꼭짓점 SQL. 본 연결망 번호가 있으면 그 요소의 꼭짓점만 본다(GIST KNN 순서 스캔 + 필터). */
     static String nearestNodeSql(boolean filterComponent) {
         return """
                 SELECT
-                    id,
+                    id,%s
                     ST_Distance(the_geom::geography,
                         ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) AS dist_m
                 FROM ways_vertices_pgr
                 %s
                 ORDER BY the_geom <-> ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)
                 LIMIT 1
-                """.formatted(filterComponent ? "WHERE component = :component" : "");
+                """.formatted(filterComponent ? " component," : "", filterComponent ? "WHERE component = :component" : "");
     }
 
-    private long findNearestNode(double lat, double lng) {
+    private Snap findNearestNode(double lat, double lng) {
         Optional<Long> component = mainComponent();
         String sql = nearestNodeSql(component.isPresent());
 
@@ -408,6 +423,8 @@ public class RouteService {
             throw new ApiException(ErrorCode.ROUTE_NOT_FOUND, "경로 탐색 가능 구역이 아닙니다");
         }
 
-        return ((Number) row.get("id")).longValue();
+        Object snappedComponent = row.get("component");
+        return new Snap(((Number) row.get("id")).longValue(),
+                snappedComponent == null ? null : ((Number) snappedComponent).longValue());
     }
 }
