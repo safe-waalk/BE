@@ -40,6 +40,7 @@
 | `SAFEWALK_CORS_ALLOWED_ORIGINS` | 브라우저 직접 호출을 허용할 FE 출처(콤마 구분). 비우면 CORS 닫힘 |
 | `SAFEWALK_RATE_LIMIT_ROUTE` / `_REPORT` / `_MAP` | IP별 분당 요청 한도 |
 | `SAFEWALK_DB_POOL_SIZE` | 커넥션 풀 크기 (기본 10) |
+| `SAFEWALK_WARMUP_ENABLED` | 기동 직후 DB 캐시 워밍업 (기본 `true`) |
 | `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` | 공인 대역 프록시 뒤일 때 신뢰할 프록시 대역 |
 | `SPRING_PROFILES_ACTIVE` | `local`이면 로컬 Docker DB 사용 |
 
@@ -197,6 +198,7 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 | 보안 헤더 | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` |
 | 캐시 (`Cache-Control`) | 공개 지도 데이터 GET(`/api/safety/layers`, `/api/safety/summary`, `/api/safety/score`, `/api/climate/shelters`, `/api/climate/flood-zones`)은 `public, max-age=300`. 경로·신고·헬스체크·경보와 모든 에러 응답은 `no-store`. `CacheControlAdvice` 한 곳에서 정한다 |
 | DB 연결 | 기본 `sslmode=require`. 쿼리 8초 상한, 커넥션 풀 10 |
+| DB 캐시 워밍업 | 기동 직후 별도 스레드에서 장거리 경로 9건(3쌍 x `SHORTEST`·`SAFE`·`RAIN`)과 레이어 조회를 한 번 돌려 첫 요청 지연을 줄인다. 기동을 막지 않고 실패는 WARN 로그만. `safewalk.warmup.enabled`(기본 `true`). 자세히는 [docs/deploy-be.md](docs/deploy-be.md#9-db-캐시-워밍업) |
 | DB 권한 | Supabase public 테이블에 RLS 적용 (`db/security/enable-rls.sql`) |
 | 컨테이너 | non-root 사용자로 실행 |
 

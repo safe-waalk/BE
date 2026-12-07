@@ -26,6 +26,7 @@ BE 컨테이너를 Google Cloud Run에 올리고 DB는 Supabase(PostgreSQL + Pos
 | `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` | 환경변수 | 필요할 때만. 아래 "클라이언트 IP 확인" 참고 |
 | `SAFEWALK_RATE_LIMIT_ROUTE` / `_REPORT` / `_MAP` | 환경변수 (선택) | 기본 60 / 5 / 300 (IP별 분당) |
 | `SAFEWALK_DB_POOL_SIZE` | 환경변수 (선택) | 기본 10. Supabase 접속 수 한도 안에서 |
+| `SAFEWALK_WARMUP_ENABLED` | 환경변수 (선택) | 기본 `true`. 아래 "DB 캐시 워밍업" 참고 |
 
 `SPRING_PROFILES_ACTIVE`는 설정하지 않는다(`local` 프로필은 로컬 Docker DB용이다). `.env` 파일은 이미지에 넣지 않는다.
 
@@ -91,7 +92,22 @@ liveness에 `/api/health/db`를 쓰지 않는다. DB가 잠깐 끊겨도 컨테�
 - `db/legacy/`의 옛 스크립트는 실행하지 않는다
 - 적재가 끝나면 `/api/health/db/counts`로 `ways`, `ways_vertices_pgr`, `cooling_shelter`, `flood_trace` 행 수를 확인한다
 
-## 9. 배포 전 확인
+## 9. DB 캐시 워밍업
+
+오래 쉬었던 DB는 버퍼 캐시가 비어 첫 장거리 경로가 3~5초 걸린다(데워진 뒤 0.3~0.9초). 경로 쿼리 상한이 5초(`safewalk.route.statement-timeout`)라 첫 요청이 503 `QUERY_TIMEOUT`이 될 수 있어, 기동 직후 캐시를 미리 데운다.
+
+| 항목 | 내용 |
+|---|---|
+| 하는 일 | 앱 준비(`ApplicationReadyEvent`) 뒤 별도 스레드에서 서울 장거리 3쌍(화곡→강남, 수유→사당, 마포→잠실, 직선 17~19km)을 `SHORTEST`·`SAFE`·`RAIN`으로 한 번씩 계산하고, 시청 근처 작은 범위로 쉼터·침수흔적·안전 레이어를 한 번 조회한다 |
+| 실행 시점 | 인스턴스가 뜰 때마다 한 번. 주기적으로 다시 돌지 않는다 |
+| 기동 영향 | 기동·readiness를 막지 않는다. 실패해도 WARN 한 줄만 남기고 넘어간다 |
+| 설정 | `safewalk.warmup.enabled` (환경변수 `SAFEWALK_WARMUP_ENABLED`, 기본 `true`). 테스트 설정에서는 `false` |
+| 확인할 로그 | `DB 캐시 워밍업 시작` → `워밍업 경로 <구간> <모드>: <ms>ms` 9줄 → `워밍업 레이어 조회` → `DB 캐시 워밍업 끝: 성공 N건, 실패 N건, 총 <ms>ms` |
+
+- 기동 직후 9건을 차례로 돌리는 동안(보통 수 초~수십 초) 커넥션 하나를 쓴다
+- 최소 인스턴스 1로 인스턴스가 오래 살아 있으면 그 뒤 DB 캐시가 다시 식을 수 있다. 워밍업은 기동 시점만 돕는다
+
+## 10. 배포 전 확인
 
 - [ ] 단위·통합 테스트 통과 (CI)
 - [ ] `SUPABASE_DB_PASSWORD`가 Secret Manager 참조로 연결됨
