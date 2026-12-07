@@ -1,9 +1,8 @@
 package com.safewalk;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
+@LocalDbIntegrationTest
 class SafewalkApplicationTests {
 
 	@Test

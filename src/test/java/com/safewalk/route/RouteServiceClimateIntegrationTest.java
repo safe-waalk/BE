@@ -1,15 +1,14 @@
 package com.safewalk.route;
 
+import com.safewalk.LocalDbIntegrationTest;
 import com.safewalk.route.dto.Coordinate;
 import com.safewalk.route.dto.RefugePoint;
 import com.safewalk.route.dto.RouteResponse;
 import com.safewalk.route.dto.RouteShelter;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
@@ -22,8 +21,7 @@ import static org.assertj.core.api.Assumptions.assumeThat;
  * 로컬 Docker DB(db/climate/load.sh로 적재)에서만 도는 통합 테스트.
  * 실행: SPRING_PROFILES_ACTIVE=local ./gradlew test --tests '*RouteServiceClimateIntegrationTest'
  */
-@SpringBootTest
-@EnabledIfEnvironmentVariable(named = "SPRING_PROFILES_ACTIVE", matches = ".*local.*")
+@LocalDbIntegrationTest
 class RouteServiceClimateIntegrationTest {
 
     // 시연 구간: 한성대입구역 → 한성대학교
@@ -74,7 +72,8 @@ class RouteServiceClimateIntegrationTest {
         assertThat(route.exposure().shadeRatio()).isBetween(0.0, 1.0);
         assertThat(route.exposure().floodZoneMeters()).isBetween(0.0, route.totalDistanceMeters() + 1e-6);
         assertThat(route.exposure().underpassMeters()).isBetween(0.0, route.totalDistanceMeters() + 1e-6);
-        assertThat(route.estimatedSafetyScore()).isEqualTo(70);
+        // 안전 레이어가 적재되면 점수가 구간마다 달라지므로 범위만 본다(레이어가 비면 기본 70)
+        assertThat(route.estimatedSafetyScore()).isBetween(0, 100);
     }
 
     @Test

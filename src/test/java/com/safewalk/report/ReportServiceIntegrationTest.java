@@ -1,16 +1,19 @@
 package com.safewalk.report;
 
+import com.safewalk.LocalDbIntegrationTest;
 import com.safewalk.report.dto.ReportRequest;
 import com.safewalk.report.dto.ReportResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
+@LocalDbIntegrationTest
+// 테스트가 쓴 신고는 매번 롤백한다
+@Transactional
 class ReportServiceIntegrationTest {
 
     @Autowired

@@ -1,12 +1,11 @@
 package com.safewalk.climate;
 
+import com.safewalk.LocalDbIntegrationTest;
 import com.safewalk.climate.dto.FloodZone;
 import com.safewalk.climate.dto.ShelterListResponse;
 import com.safewalk.route.dto.Coordinate;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 
 import java.util.List;
 
@@ -16,8 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 로컬 Docker DB(db/climate/load.sh로 적재)에서만 도는 통합 테스트.
  * 실행: SPRING_PROFILES_ACTIVE=local ./gradlew test --tests '*ClimateLayerQueryServiceIntegrationTest'
  */
-@SpringBootTest
-@EnabledIfEnvironmentVariable(named = "SPRING_PROFILES_ACTIVE", matches = ".*local.*")
+@LocalDbIntegrationTest
 class ClimateLayerQueryServiceIntegrationTest {
 
     // 시연 구간을 감싸는 bbox
