@@ -170,6 +170,14 @@ step "그늘 비율·플래그·비용 계산 (compute_costs.sql)"
 "${PSQL[@]}" --single-transaction ${FLOOD_NEAR_M:+-v "flood_near_m=$FLOOD_NEAR_M"} \
   -c 'SET client_min_messages = warning' -f "$HERE/compute_costs.sql"
 
+# 비용 계산이 ways를 여러 번 UPDATE해서 옛 행 버전이 디스크에 남는다(서울 전체 기준 실제 85MB가 611MB로 부풂).
+# VACUUM FULL로 테이블·인덱스를 새로 써서 운영 DB 용량(Supabase 무료 0.5GB)을 지킨다. 트랜잭션 밖에서만 돈다.
+step "테이블 다시 쓰기 (VACUUM FULL)"
+"${PSQL[@]}" -c 'VACUUM (FULL, ANALYZE) ways' -c 'VACUUM (FULL, ANALYZE) ways_vertices_pgr' \
+  -c 'VACUUM (FULL, ANALYZE) flood_trace' -c 'VACUUM (FULL, ANALYZE) cooling_shelter'
+"${PSQL[@]}" -c "SELECT relname, pg_size_pretty(pg_total_relation_size(oid)) FROM pg_class
+                 WHERE relname IN ('ways', 'ways_vertices_pgr', 'flood_trace', 'cooling_shelter') ORDER BY 1"
+
 # ── 6. 검증 ─────────────────────────────────────────────────
 step "검증 (verify.sql)"
 psql -X -v ON_ERROR_STOP=1 -f "$HERE/verify.sql" | tee "$WORK/verify.txt"
