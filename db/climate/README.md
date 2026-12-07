@@ -23,6 +23,7 @@
 | `prepare_shelters.py` | 무더위쉼터 CSV(CP949) → bbox 안 쉼터만 UTF-8 CSV로 |
 | `load_tables.sql` | 스테이징(`climate_work.*`) → 계약 테이블 |
 | `compute_costs.sql` | `shade_ratio`, `in_flood_zone`, `near_shelter`, `heat_cost`, `rain_cost` 계산 |
+| `components.sql` | `pgr_connectedComponents`로 꼭짓점마다 연결 요소 번호(`ways_vertices_pgr.component`)를 채운다. 경로 API는 꼭짓점이 가장 많은 요소(본 연결망)로만 스냅한다 |
 | `verify.sql` | 검증 쿼리(행 수, 분포, 시연 구간 세 모드 경로 비교). 읽기 전용이라 따로 돌려도 된다 |
 | `load.sh` | 위 단계를 처음부터 끝까지 실행한다 |
 
@@ -57,7 +58,9 @@ cd BE
 기존 안전 레이어 테이블(`crime_zone`, `cctv`, `security_light`, `safety_bell`, `report`)은 **만들기만 하고 비우지 않는다**.
 
 단계: 입력 확인 → 확장/스키마(+ `ways` 컬럼이 계약과 같은지 확인) → 그래프 빌드·스테이징 →
-침수흔적도 → 무더위쉼터 → 계약 테이블로 옮기기 → 비용 계산(NULL·0 이하 비용이 있으면 롤백) → 검증 출력.
+침수흔적도 → 무더위쉼터 → 계약 테이블로 옮기기 → 비용 계산(NULL·0 이하 비용이 있으면 롤백) → 연결 요소(`components.sql`) → 검증 출력.
+
+이미 적재된 DB에 새 컬럼만 붙일 때는 `db/migrations/`의 일회성 스크립트를 쓴다(예: `2026-12-07-ways-vertices-component.sql`).
 
 ## 데이터 출처와 라이선스
 

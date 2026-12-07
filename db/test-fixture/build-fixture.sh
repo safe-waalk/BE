@@ -28,7 +28,8 @@ copy() {  # copy <table(cols)> <select>
 # 간선: bbox에 걸치는 것 전부. 꼭짓점: 그 간선이 참조하는 것 전부(bbox 밖 끝점 포함)
 WAY_COLS="gid, osm_id, source, target, highway, underpass, covered, name, length_m, cost, reverse_cost, shade_ratio, in_flood_zone, near_shelter, heat_cost, rain_cost, safety_score, safety_cost, the_geom"
 copy "ways($WAY_COLS)" "SELECT $WAY_COLS FROM ways WHERE the_geom && $BBOX ORDER BY gid"
-VERT_COLS="id, osm_id, lat, lon, elevation_m, the_geom"
+# component는 서울 전체 그래프 기준 값을 그대로 복사한다(운영과 같은 본 연결망 번호를 쓰도록)
+VERT_COLS="id, osm_id, lat, lon, elevation_m, the_geom, component"
 copy "ways_vertices_pgr($VERT_COLS)" \
   "SELECT $VERT_COLS FROM ways_vertices_pgr v WHERE v.id IN (SELECT source FROM ways WHERE the_geom && $BBOX UNION SELECT target FROM ways WHERE the_geom && $BBOX) ORDER BY id"
 

@@ -40,8 +40,11 @@ CREATE TABLE IF NOT EXISTS ways_vertices_pgr (
     lat         DOUBLE PRECISION,
     lon         DOUBLE PRECISION,
     elevation_m DOUBLE PRECISION,
-    the_geom    GEOMETRY(Point, 4326)
+    the_geom    GEOMETRY(Point, 4326),
+    component   BIGINT                -- 연결 요소 번호(components.sql이 채운다). 꼭짓점이 가장 많은 요소가 본 연결망
 );
+-- 이 컬럼이 생기기 전에 만든 DB에도 붙인다. 새 DB와 열 순서가 같도록 CREATE TABLE에서도 맨 끝에 둔다
+ALTER TABLE ways_vertices_pgr ADD COLUMN IF NOT EXISTS component BIGINT;
 
 -- ── 기후 레이어 ─────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS cooling_shelter (
@@ -66,6 +69,7 @@ CREATE INDEX IF NOT EXISTS idx_ways_the_geom              ON ways              U
 CREATE INDEX IF NOT EXISTS idx_ways_source                ON ways              (source);
 CREATE INDEX IF NOT EXISTS idx_ways_target                ON ways              (target);
 CREATE INDEX IF NOT EXISTS idx_ways_vertices_pgr_the_geom ON ways_vertices_pgr USING GIST (the_geom);
+CREATE INDEX IF NOT EXISTS idx_ways_vertices_pgr_component ON ways_vertices_pgr (component);
 CREATE INDEX IF NOT EXISTS idx_cooling_shelter_geom       ON cooling_shelter   USING GIST (geom);
 CREATE INDEX IF NOT EXISTS idx_flood_trace_geom           ON flood_trace       USING GIST (geom);
 

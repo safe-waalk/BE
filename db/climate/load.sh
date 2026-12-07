@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 기후 경로(폭염/호우) 데이터를 로컬 PostGIS+pgRouting DB에 처음부터 끝까지 적재한다.
-#   확장/스키마 → 보행 그래프 빌드·적재 → 침수흔적도 → 무더위쉼터 → 비용 컬럼 계산 → 검증 쿼리
+#   확장/스키마 → 보행 그래프 빌드·적재 → 침수흔적도 → 무더위쉼터 → 비용 컬럼 계산 → 연결 요소 → 검증 쿼리
 # 몇 번을 돌려도 같은 결과가 된다(계약 테이블은 비우고 다시 채우고, id는 입력 순서로 매긴다).
 #
 # 사용: cd BE && ./db/climate/load.sh
@@ -169,6 +169,11 @@ step "계약 테이블로 옮기기 (load_tables.sql)"
 step "그늘 비율·플래그·비용 계산 (compute_costs.sql)"
 "${PSQL[@]}" --single-transaction ${FLOOD_NEAR_M:+-v "flood_near_m=$FLOOD_NEAR_M"} \
   -c 'SET client_min_messages = warning' -f "$HERE/compute_costs.sql"
+
+# ── 5-1. 연결 요소 ──────────────────────────────────────────
+# 경로 API가 본 연결망(꼭짓점이 가장 많은 요소)으로만 스냅하도록 꼭짓점마다 요소 번호를 둔다.
+step "연결 요소 (components.sql)"
+"${PSQL[@]}" --single-transaction -f "$HERE/components.sql"
 
 # 비용 계산이 ways를 여러 번 UPDATE해서 옛 행 버전이 디스크에 남는다(서울 전체 기준 실제 85MB가 611MB로 부풂).
 # VACUUM FULL로 테이블·인덱스를 새로 써서 운영 DB 용량(Supabase 무료 0.5GB)을 지킨다. 트랜잭션 밖에서만 돈다.
