@@ -166,7 +166,7 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 
 | 항목 | 내용 |
 |---|---|
-| 현행 적재 스크립트 | `db/climate` (옛 스크립트는 `db/legacy`, 실행하지 않음) |
+| 현행 적재 스크립트 | 그래프·기후 비용 `db/climate`, 안전 점수식 `db/safety-score/`(`db/climate/compute_costs.sql`과 단독 배치 `db/compute-safety-cost.sql`이 함께 쓴다). 옛 스크립트는 `db/legacy`, 실행하지 않음 |
 | 연결 요소 | `db/climate/components.sql`이 `ways_vertices_pgr.component`를 채운다. `load.sh`가 비용 계산 뒤에 실행한다 |
 | 기존 DB 변경 | `db/migrations/*.sql`을 파일 이름의 날짜 순으로 실행한다. 몇 번 실행해도 같은 상태가 된다 |
 | 운영 DB 준비 순서 | `schema.sql` → `db/migrations` → `load.sh`(`components.sql`) → `enable-rls.sql`. 자세히는 [docs/deploy-be.md](docs/deploy-be.md#8-db-준비-순서) |
@@ -177,7 +177,8 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 |---|---|
 | `db/cleanup/trim-safety-layers-to-service-area.sql` | 안전 레이어에서 서비스 지역 밖·좌표 없는 행 삭제. 실행 전 `pg_dump` 백업 필수 |
 | `db/security/enable-rls.sql` | public 테이블 RLS 활성화로 Data API(anon 키) 접근 차단. BE에는 영향 없음 |
-| `db/legacy/` | 옛 스키마·osm2pgrouting 보행망 적재·안전 비용 스크립트. `db/climate`로 대체돼 쓰지 않는다 |
+| `db/compute-safety-cost.sql` | 안전 점수·비용만 다시 계산하는 단독 배치(`db/safety-score/` 식 사용). 직접 연결(5432)로 실행, 로컬 기준 약 9분 |
+| `db/legacy/` | 옛 스키마·osm2pgrouting 보행망 적재 스크립트. `db/climate`로 대체돼 쓰지 않는다 |
 
 ## 보안·운영 설정
 
