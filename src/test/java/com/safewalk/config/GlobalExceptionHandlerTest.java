@@ -45,7 +45,8 @@ class GlobalExceptionHandlerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.detail").value(containsString("scenario")))
-                .andExpect(jsonPath("$.instance").value("/api/climate/alert"));
+                .andExpect(jsonPath("$.instance").value("/api/climate/alert"))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
 
     @Test
@@ -61,6 +62,7 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(get("/test/db-failure"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
                 .andExpect(content().string(not(containsString("secret-host"))));
     }
 
@@ -69,6 +71,7 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(get("/test/unexpected"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
                 .andExpect(content().string(not(containsString("internal detail"))));
     }
 }

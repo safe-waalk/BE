@@ -1,16 +1,16 @@
 package com.safewalk.route;
 
+import com.safewalk.config.ApiException;
+import com.safewalk.config.ErrorCode;
 import com.safewalk.route.dto.Coordinate;
 import com.safewalk.route.dto.RefugePoint;
 import com.safewalk.route.dto.RouteResponse;
 import com.safewalk.route.dto.RouteShelter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.EmptyResultDataAccessException;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.ResultSet;
 import java.time.Clock;
@@ -89,14 +89,14 @@ public class RouteService {
 
         double straightM = SearchEnvelope.distanceMeters(startLat, startLng, endLat, endLng);
         if (straightM > MAX_ROUTE_DISTANCE_M) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw new ApiException(ErrorCode.TOO_FAR,
                     "도보 경로는 직선거리 %dkm 이내에서만 찾을 수 있습니다".formatted((int) (MAX_ROUTE_DISTANCE_M / 1000)));
         }
 
         long sourceId = findNearestNode(startLat, startLng);
         long targetId = findNearestNode(endLat, endLng);
         if (sourceId == targetId) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "출발지와 도착지가 너무 가깝습니다");
+            throw new ApiException(ErrorCode.TOO_CLOSE, "출발지와 도착지가 너무 가깝습니다");
         }
 
         // mode는 컨트롤러에서 이미 RouteMode 값으로 검증됨
@@ -111,7 +111,7 @@ public class RouteService {
                     Math.min(SECOND_MARGIN_MAX_M, Math.max(SECOND_MARGIN_MIN_M, straightM * SECOND_MARGIN_RATIO))));
         }
         if (edges.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "두 지점 사이 경로를 찾을 수 없습니다");
+            throw new ApiException(ErrorCode.ROUTE_NOT_FOUND, "두 지점 사이 경로를 찾을 수 없습니다");
         }
 
         List<RouteShelter> shelters = routeMode == RouteMode.HEAT
@@ -331,12 +331,12 @@ public class RouteService {
         try {
             row = jdbcTemplate.queryForMap(sql, params);
         } catch (EmptyResultDataAccessException e) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "경로 탐색 가능 구역이 아닙니다");
+            throw new ApiException(ErrorCode.ROUTE_NOT_FOUND, "경로 탐색 가능 구역이 아닙니다");
         }
         double distM = ((Number) row.get("dist_m")).doubleValue();
 
         if (distM > MAX_SNAP_DISTANCE_M) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "경로 탐색 가능 구역이 아닙니다");
+            throw new ApiException(ErrorCode.ROUTE_NOT_FOUND, "경로 탐색 가능 구역이 아닙니다");
         }
 
         return ((Number) row.get("id")).longValue();

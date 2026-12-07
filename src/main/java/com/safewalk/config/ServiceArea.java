@@ -1,7 +1,5 @@
 package com.safewalk.config;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * 서비스 지역(서울시 + 경계 여유) 좌표 검증. NaN·Infinity는 모든 범위 비교가 false라 그냥 두면 검증을 통과하므로
@@ -25,7 +23,7 @@ public final class ServiceArea {
     /** 서비스 지역 밖이거나 유한하지 않은 좌표면 400 */
     public static void require(double lat, double lng) {
         if (!contains(lat, lng)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "서비스 지역(서울) 밖의 좌표입니다");
+            throw new ApiException(ErrorCode.OUT_OF_SERVICE_AREA, "서비스 지역(서울) 밖의 좌표입니다");
         }
     }
 

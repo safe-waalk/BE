@@ -2,8 +2,6 @@ package com.safewalk.config;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.time.Clock;
@@ -51,7 +49,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         if (window.count().incrementAndGet() > limit) {
             long retryAfterSec = Math.max(1, (window.startMillis() + windowMillis - now + 999) / 1000);
             response.setHeader("Retry-After", String.valueOf(retryAfterSec));
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+            throw new ApiException(ErrorCode.RATE_LIMITED,
                     name + " 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
         }
         return true;

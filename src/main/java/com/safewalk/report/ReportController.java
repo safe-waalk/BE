@@ -5,7 +5,8 @@ import com.safewalk.report.dto.ReportResponse;
 import com.safewalk.config.ServiceArea;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
+import com.safewalk.config.ApiException;
+import com.safewalk.config.ErrorCode;
 
 import java.util.List;
 import java.util.Set;
@@ -32,21 +33,21 @@ public class ReportController {
     public ReportResponse createReport(@RequestBody ReportRequest request) {
         String content = sanitize(request.content());
         if (content.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "content must not be blank");
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "content must not be blank");
         }
         if (content.length() > MAX_CONTENT_LENGTH) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw new ApiException(ErrorCode.INVALID_REQUEST,
                     "content must be at most " + MAX_CONTENT_LENGTH + " characters");
         }
         if (request.lat() == null || request.lng() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "lat and lng are required");
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "lat and lng are required");
         }
         ServiceArea.require(request.lat(), request.lng());
         if (request.category() == null || !VALID_CATEGORIES.contains(request.category())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid category");
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "invalid category");
         }
         if (request.severity() != null && !VALID_SEVERITIES.contains(request.severity())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "severity must be HIGH, MEDIUM, or LOW");
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "severity must be HIGH, MEDIUM, or LOW");
         }
         return reportService.save(new ReportRequest(content, request.lat(), request.lng(), request.category(), request.severity()));
     }

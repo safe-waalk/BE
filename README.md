@@ -193,19 +193,29 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 | DB 권한 | Supabase public 테이블에 RLS 적용 (`db/security/enable-rls.sql`) |
 | 컨테이너 | non-root 사용자로 실행 |
 
-**에러 응답**: 모든 에러는 RFC 9457 Problem Details(`application/problem+json`) 형식이다.
+**에러 응답**: 모든 에러는 RFC 9457 Problem Details(`application/problem+json`) 형식이고, 기계가 읽는 `code`가 함께 온다. FE는 `detail` 문구가 아니라 `code`로 분기한다.
 
 ```json
 {"type": "about:blank", "title": "Bad Request", "status": 400,
- "detail": "scenario는 NONE, HEAT, RAIN 중 하나여야 합니다", "instance": "/api/climate/alert"}
+ "detail": "서비스 지역(서울) 밖의 좌표입니다", "instance": "/api/route", "code": "OUT_OF_SERVICE_AREA"}
 ```
 
-| 상태 | 의미 |
-|---|---|
-| 400 / 404 | `detail`에 사유 (파라미터 누락·타입 불일치·잘못된 JSON 포함) |
-| 429 | 요청 제한 초과 |
-| 503 | DB 접근 실패. 호스트·SQL 등 내부 정보는 로그에만 남긴다 |
-| 500 | 그 밖의 예외. 내부 정보는 응답에 싣지 않는다 |
+| code | 상태 | 언제 |
+|---|---|---|
+| `OUT_OF_SERVICE_AREA` | 400 | 좌표가 서비스 지역(서울) 밖이거나 NaN·Infinity (`/api/route`, `/api/safety/summary`, `/api/safety/score`, `POST /api/reports`) |
+| `TOO_CLOSE` | 400 | `/api/route` 출발·도착이 같은 꼭짓점으로 스냅될 만큼 가까움 |
+| `TOO_FAR` | 400 | `/api/route` 출발·도착 직선거리 20km 초과 |
+| `ROUTE_NOT_FOUND` | 404 | `/api/route` 좌표가 보행망에서 1000m 넘게 떨어졌거나 두 지점 사이 길이 없음 |
+| `INVALID_REQUEST` | 400 | 그 밖의 잘못된 요청: 파라미터 누락·타입 불일치, 허용되지 않은 `mode`·`alert`·`scenario`·`layers`·`category`·`severity`, bounds 순서 오류·5km 초과, 빈 `content`, 잘못된 JSON 본문 |
+| `NOT_FOUND` | 404 | 없는 경로 |
+| `METHOD_NOT_ALLOWED` | 405 | 지원하지 않는 HTTP 메서드 |
+| `PAYLOAD_TOO_LARGE` | 413 | 요청 본문 16KB 초과 (`Content-Length` 기준) |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | `POST /api/reports`의 `Content-Type`이 JSON이 아님 |
+| `RATE_LIMITED` | 429 | IP별 요청 한도 초과. `Retry-After`(초) 헤더 동봉 |
+| `SERVICE_UNAVAILABLE` | 503 | DB 접근 실패. 호스트·SQL 등 내부 정보는 로그에만 남긴다 |
+| `INTERNAL_ERROR` | 500 | 그 밖의 예외. 내부 정보는 응답에 싣지 않는다 |
+
+새 에러는 `ApiException(ErrorCode, detail)`로 던진다. 코드 이름은 API 계약이라 바꾸지 않고 추가만 한다.
 
 ## 테스트·CI
 

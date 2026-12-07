@@ -43,7 +43,8 @@ class RateLimitTest {
                         .content("{\"content\":\"가로등 고장\",\"lat\":37.5,\"lng\":127.0,\"category\":\"LIGHTING\"}"))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists("Retry-After"))
-                .andExpect(jsonPath("$.status").value(429));
+                .andExpect(jsonPath("$.status").value(429))
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
         // 다른 IP는 영향 없음
         postReport("10.0.0.2", 201);
     }

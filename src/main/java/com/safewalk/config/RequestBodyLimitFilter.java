@@ -7,7 +7,6 @@ import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -26,7 +25,7 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (request.getContentLengthLong() > MAX_BODY_BYTES) {
-            response.sendError(HttpStatus.CONTENT_TOO_LARGE.value(), "요청 본문이 너무 큽니다");
+            ProblemResponses.write(request, response, ErrorCode.PAYLOAD_TOO_LARGE, "요청 본문이 너무 큽니다");
             return;
         }
         chain.doFilter(new LimitedRequest(request), response);

@@ -69,7 +69,7 @@ Desktop의 `safewalk_finetuning_project_plan.md` (12.5 reports)에는 `user_id`,
 
 - 패키지: `com.safewalk.report` (안전 API가 `com.safewalk.safety`인 것과 대응), DTO는 `com.safewalk.report.dto`
 - ORM 안 씀 — `NamedParameterJdbcTemplate` 직접 사용 (`SafetyQueryService` 참고)
-- 검증 실패는 `ResponseStatusException(HttpStatus.BAD_REQUEST, ...)` 직접 던짐, 전역 예외 핸들러 없음
+- 검증 실패는 `ApiException(ErrorCode.INVALID_REQUEST, ...)`(좌표가 서울 밖이면 `ServiceArea.require`가 `OUT_OF_SERVICE_AREA`)로 던짐. `GlobalExceptionHandler`가 Problem Details + `code`로 바꾼다 (코드 표는 README "에러 응답")
 - Java 21 record로 DTO 작성
 - `@WebMvcTest` + 실DB 통합 테스트 조합 (`SafetyControllerTest`/`SafetyQueryServiceIntegrationTest` 참고)
 
