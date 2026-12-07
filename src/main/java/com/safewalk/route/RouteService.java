@@ -21,6 +21,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -122,15 +123,16 @@ public class RouteService {
             throw new ApiException(ErrorCode.ROUTE_NOT_FOUND, "두 지점 사이 경로를 찾을 수 없습니다");
         }
 
+        List<Coordinate> coordinates = RouteAssembler.mergeCoordinates(edges);
         List<RouteShelter> shelters = routeMode == RouteMode.HEAT
-                ? findSheltersAlongRoute(edges.stream().map(RouteEdge::edgeId).toList())
+                ? findSheltersAlongRoute(coordinates)
                 : List.of();
         RefugePoint refuge = routeMode == RouteMode.RAIN
                 ? findRefuge(startLat, startLng, sourceId, endLat, endLng, targetId)
                 : null;
 
         return new RouteResponse(
-                RouteAssembler.mergeCoordinates(edges),
+                coordinates,
                 RouteAssembler.totalDistanceMeters(edges),
                 RouteAssembler.estimatedSafetyScore(edges),
                 RouteAssembler.exposure(edges),
@@ -201,13 +203,34 @@ public class RouteService {
         return edges;
     }
 
-    /** 경로 선형에서 SHELTER_RADIUS_M 이내 무더위쉼터를 가까운 순으로. */
-    private List<RouteShelter> findSheltersAlongRoute(List<Long> edgeIds) {
+    /**
+     * 경로 선형을 WKT 하나로. 좌표가 하나뿐이면 POINT. 좌표는 서버가 DB에서 읽은 double이다.
+     * 소수 7자리(약 1cm)로 적는다.
+     */
+    static String routeWkt(List<Coordinate> coordinates) {
+        if (coordinates.size() == 1) {
+            Coordinate c = coordinates.get(0);
+            return String.format(Locale.ROOT, "POINT(%.7f %.7f)", c.lng(), c.lat());
+        }
+        StringBuilder sb = new StringBuilder("LINESTRING(");
+        for (int i = 0; i < coordinates.size(); i++) {
+            Coordinate c = coordinates.get(i);
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(String.format(Locale.ROOT, "%.7f %.7f", c.lng(), c.lat()));
+        }
+        return sb.append(')').toString();
+    }
+
+    /** 경로 선형에서 SHELTER_RADIUS_M 이내 무더위쉼터를 가까운 순으로. 경로는 선형 하나(WKT)로 넘긴다. */
+    private List<RouteShelter> findSheltersAlongRoute(List<Coordinate> coordinates) {
+        if (coordinates.isEmpty()) {
+            return List.of();
+        }
         String sql = """
                 WITH route AS (
-                    SELECT ST_Collect(the_geom)::geography AS geog
-                    FROM ways
-                    WHERE gid IN (:edgeIds)
+                    SELECT ST_GeomFromText(:routeWkt, 4326)::geography AS geog
                 )
                 SELECT
                     s.id, s.name,
@@ -221,7 +244,7 @@ public class RouteService {
                 """.formatted(SHELTER_LIMIT);
 
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("edgeIds", edgeIds)
+                .addValue("routeWkt", routeWkt(coordinates))
                 .addValue("radius", SHELTER_RADIUS_M);
 
         return jdbcTemplate.query(sql, params, (ResultSet rs, int rowNum) -> new RouteShelter(
