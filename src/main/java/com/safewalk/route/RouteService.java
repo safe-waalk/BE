@@ -21,12 +21,22 @@ public class RouteService {
 
     private static final double MAX_SNAP_DISTANCE_M = 1000.0;
 
+    /** 도보 귀갓길로 보기 어려운 거리. 서울 전역 그래프에서 과도한 탐색을 막는 상한이기도 하다. */
+    static final double MAX_ROUTE_DISTANCE_M = 20_000.0;
+    // 탐색 범위: 출발·도착을 감싼 사각형에 여유를 둔다. 1차에서 길이 없으면 넓혀서 한 번 더 찾는다.
+    private static final double FIRST_MARGIN_MIN_M = 1_000.0;
+    private static final double FIRST_MARGIN_RATIO = 0.5;
+    private static final double SECOND_MARGIN_MIN_M = 3_000.0;
+    private static final double SECOND_MARGIN_RATIO = 1.5;
+
     private static final double SHELTER_RADIUS_M = 150.0;
     private static final int SHELTER_LIMIT = 20;
 
     private static final double REFUGE_SEARCH_RADIUS_M = 1000.0;
     private static final double REFUGE_BASE_RADIUS_M = 100.0;
     private static final double REFUGE_MIN_RISE_M = 3.0;
+    // 연결성은 탐색 반경보다 조금 넓은 범위의 간선으로만 판단한다(서울 전역 연결 요소 계산을 피함).
+    private static final double REFUGE_COMPONENT_MARGIN_M = 1_000.0;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
 
@@ -39,13 +49,27 @@ public class RouteService {
             double endLat, double endLng,
             String mode) {
 
+        double straightM = SearchEnvelope.distanceMeters(startLat, startLng, endLat, endLng);
+        if (straightM > MAX_ROUTE_DISTANCE_M) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "도보 경로는 직선거리 %dkm 이내에서만 찾을 수 있습니다".formatted((int) (MAX_ROUTE_DISTANCE_M / 1000)));
+        }
+
         long sourceId = findNearestNode(startLat, startLng);
         long targetId = findNearestNode(endLat, endLng);
+        if (sourceId == targetId) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "출발지와 도착지가 너무 가깝습니다");
+        }
 
         // mode는 컨트롤러에서 이미 RouteMode 값으로 검증됨
         RouteMode routeMode = RouteMode.valueOf(mode);
 
-        List<RouteEdge> edges = findRouteEdges(routeMode, sourceId, targetId);
+        List<RouteEdge> edges = findRouteEdges(routeMode, sourceId, targetId, SearchEnvelope.around(
+                startLat, startLng, endLat, endLng, Math.max(FIRST_MARGIN_MIN_M, straightM * FIRST_MARGIN_RATIO)));
+        if (edges.isEmpty()) {
+            edges = findRouteEdges(routeMode, sourceId, targetId, SearchEnvelope.around(
+                    startLat, startLng, endLat, endLng, Math.max(SECOND_MARGIN_MIN_M, straightM * SECOND_MARGIN_RATIO)));
+        }
         if (edges.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "두 지점 사이 경로를 찾을 수 없습니다");
         }
@@ -71,7 +95,7 @@ public class RouteService {
      * pgr_dijkstra의 각 행은 (node, 그 node에서 다음 node로 가는 edge)이고 마지막 행의 edge는 -1이다.
      * directed := false라 간선을 target→source로 지날 수 있으므로, node가 source가 아니면 ST_Reverse로 뒤집는다.
      */
-    private List<RouteEdge> findRouteEdges(RouteMode routeMode, long sourceId, long targetId) {
+    private List<RouteEdge> findRouteEdges(RouteMode routeMode, long sourceId, long targetId, SearchEnvelope envelope) {
         String sql = """
                 WITH route AS (
                     SELECT seq, node, edge
@@ -97,7 +121,7 @@ public class RouteService {
                 FROM route_edges e
                 CROSS JOIN LATERAL ST_DumpPoints(e.geom) AS p
                 ORDER BY e.seq, p.path[1]
-                """.formatted(routeMode.edgesSql());
+                """.formatted(routeMode.edgesSql(envelope));
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("source", sourceId)
@@ -202,7 +226,8 @@ public class RouteService {
         String sql = """
                 WITH cc AS (
                     SELECT node, component
-                    FROM pgr_connectedComponents('SELECT gid AS id, source, target, cost, reverse_cost FROM ways')
+                    FROM pgr_connectedComponents(
+                        'SELECT gid AS id, source, target, cost, reverse_cost FROM ways WHERE the_geom && %s')
                 ),
                 reachable AS (
                     SELECT node FROM cc
@@ -228,7 +253,7 @@ public class RouteService {
                   )
                 ORDER BY distance_m
                 LIMIT 1
-                """;
+                """.formatted(SearchEnvelope.around(lat, lng, REFUGE_SEARCH_RADIUS_M + REFUGE_COMPONENT_MARGIN_M).toSql());
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("lat", lat)

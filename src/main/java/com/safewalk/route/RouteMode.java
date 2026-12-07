@@ -24,8 +24,13 @@ public enum RouteMode {
         return Arrays.stream(values()).anyMatch(m -> m.name().equals(mode));
     }
 
-    String edgesSql() {
+    /**
+     * 탐색 범위(envelope) 안의 간선만 pgr_dijkstra에 넘긴다. 서울 전역 그래프(수십만 간선)를 매 요청마다
+     * 통째로 읽지 않기 위함이다. envelope 값은 서버가 계산한 double이라 외부 문자열이 섞이지 않는다.
+     */
+    String edgesSql(SearchEnvelope envelope) {
         return "SELECT gid AS id, source, target, " + costExpression + " AS cost, "
-                + reverseCostExpression + " AS reverse_cost FROM ways";
+                + reverseCostExpression + " AS reverse_cost FROM ways"
+                + " WHERE the_geom && " + envelope.toSql();
     }
 }
