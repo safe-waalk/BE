@@ -104,12 +104,14 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 ### 엔드포인트별 규칙
 
 **`/api/route`**
-- 출발·도착은 서비스 지역 안, 직선거리 20km 이내. 같은 꼭짓점으로 스냅되면 400
-- 각 좌표는 본 연결망(꼭짓점이 가장 많은 연결 요소, `ways_vertices_pgr.component`)의 가장 가까운 꼭짓점으로만 스냅. 500m 넘게 떨어지거나 길이 연결되지 않으면 404
+- 출발·도착은 서비스 지역 안, 직선거리 20m 이상 20km 이내(벗어나면 `TOO_CLOSE`/`TOO_FAR` 400)
+- 각 좌표는 본 연결망(꼭짓점이 가장 많은 연결 요소, `ways_vertices_pgr.component`) 간선 위의 가장 가까운 점으로 스냅한다(`pgr_withPoints`). 응답 선형과 총거리는 스냅점에서 시작·끝나며 잘린 간선 길이만 더한다. 500m 넘게 떨어지거나 길이 연결되지 않으면 404
+- 경로 쿼리는 읽기 전용 트랜잭션에서 전용 `statement_timeout`(기본 5s, `safewalk.route.statement-timeout` / `SAFEWALK_ROUTE_STATEMENT_TIMEOUT`)과 JIT 끄기를 적용한다. 넘으면 503 `QUERY_TIMEOUT`
 - 탐색은 출발·도착을 감싼 범위의 간선만 쓴다. 1차 여유 1~2.5km(거리의 25%), 길이 없으면 2~4km(50%)로 한 번 더 찾는다
 - 응답: `coordinates`(실제 형상점), `totalDistanceMeters`, `estimatedSafetyScore`, `exposure`(`shadeRatio`, `floodZoneMeters`, `underpassMeters`, 모든 모드)
 - `shelters`: `HEAT`에서만 경로 150m 이내 쉼터 최대 20개 (다른 모드는 `[]`)
-- `refuge`: `RAIN`에서 출발·도착이 침수흔적 안일 때만. 1000m 안의 침수흔적 밖이고 주변보다 3m 이상 높으며 도보로 이어진 가장 가까운 꼭짓점. 없으면 키 생략
+- `refuge`: `RAIN`에서 출발·도착이 침수흔적 10m 안(간선 판정과 같은 EPSG:5186 기준)이거나, 경로가 침수 구간을 지나면 처음 만나는 침수 구간 기준으로 찾는다. 1000m 안의 침수흔적 밖이고 주변보다 3m 이상 높으며 도보로 이어진 가장 가까운 꼭짓점. 없으면 키 생략
+- 한계: 고도는 SRTM 30m 자료라 도심에서 오차가 크다(예: 청계천 광교 46.1m가 시청 39.2m보다 높게 나온다). `refuge`는 "확실히 높은 곳"이 아니라 침수흔적 밖 후보로 안내해야 한다
 
 **`/api/safety/*`**
 - `summary`, `score`: 좌표는 서비스 지역 안이어야 한다. 반경은 CCTV·범죄주의구역 150m, 보안등·안심벨 100m
@@ -146,11 +148,12 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 | 조건 | 적용 모드 | 동작 |
 |---|---|---|
 | 야간 (서울 20시~06시) | `HEAT` | 보행자 지하보도 비용 x10 (낮에는 지붕 있는 그늘로 활용) |
-| 야간 (서울 20시~06시) | `SAFE` | 보행자 지하보도·지하차도 옆 보도 비용 x10 |
-| `alert=RAIN` | `SAFE` | 침수흔적 구간 비용 x8 (`rain_cost`와 같은 배수) |
+| 야간 (서울 20시~06시) | `SAFE` | 보행자 지하보도 비용 x10 |
+| `alert=RAIN` | `SAFE` | 침수흔적 구간 x8, 보행자 지하보도 x30(시간 무관). 야간 x10과 겹치면 큰 값 하나만 |
+| 항상 | `SHORTEST`, `SAFE` | 지하차도(`underpass='ROAD'`) x30. 그래프에서 빼지 않고 배수만 둔다 |
 | `alert` 미지정 | 전체 | 기본값 `NONE`. 허용값 `NONE` / `HEAT` / `RAIN` |
 
-지하차도(차도)는 `heat_cost`·`rain_cost`에 이미 큰 배수가 붙어 시간과 상관없이 피한다.
+지하차도(차도)는 `heat_cost`·`rain_cost`에 이미 x30이 들어 있어 `HEAT`·`RAIN`에는 따로 더하지 않는다.
 
 **서비스 지역**: 위도 37.40~37.72, 경도 126.73~127.27 (서울 + 여유). NaN·Infinity는 거절. 적재 bbox(37.42~37.70, 126.76~127.18)보다 조금 넓다.
 
@@ -206,9 +209,9 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 | code | 상태 | 언제 |
 |---|---|---|
 | `OUT_OF_SERVICE_AREA` | 400 | 좌표가 서비스 지역(서울) 밖이거나 NaN·Infinity (`/api/route`, `/api/safety/summary`, `/api/safety/score`, `POST /api/reports`) |
-| `TOO_CLOSE` | 400 | `/api/route` 출발·도착이 같은 꼭짓점으로 스냅될 만큼 가까움 |
+| `TOO_CLOSE` | 400 | `/api/route` 출발·도착 직선거리 20m 미만이거나 같은 점으로 스냅됨 |
 | `TOO_FAR` | 400 | `/api/route` 출발·도착 직선거리 20km 초과 |
-| `ROUTE_NOT_FOUND` | 404 | `/api/route` 좌표가 보행망에서 1000m 넘게 떨어졌거나 두 지점 사이 길이 없음 |
+| `ROUTE_NOT_FOUND` | 404 | `/api/route` 좌표가 본 연결망에서 500m 넘게 떨어졌거나 두 지점 사이 길이 없음 |
 | `INVALID_REQUEST` | 400 | 그 밖의 잘못된 요청: 파라미터 누락·타입 불일치, 허용되지 않은 `mode`·`alert`·`scenario`·`layers`·`category`·`severity`, bounds 순서 오류·5km 초과, 빈 `content`, 잘못된 JSON 본문 |
 | `NOT_FOUND` | 404 | 없는 경로 |
 | `METHOD_NOT_ALLOWED` | 405 | 지원하지 않는 HTTP 메서드 |
