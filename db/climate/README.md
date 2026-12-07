@@ -17,7 +17,7 @@
 |---|---|
 | `fetch-data.sh` | 원천 데이터를 `osm-data/`로 내려받는다(이미 받아 두었으면 건너뛴다) |
 | `bbox.env` | 적재 bbox 상수. 모든 스크립트가 이 값을 쓴다 |
-| `schema.sql` | 확장(postgis, pgrouting), 계약 테이블, 인덱스. 기존 `db/schema.sql`의 안전 레이어 테이블도 `IF NOT EXISTS`로 같이 만든다 |
+| `schema.sql` | 확장(postgis, pgrouting), 계약 테이블, 인덱스. 기존 `db/legacy/schema.sql`의 안전 레이어 테이블도 `IF NOT EXISTS`로 같이 만든다 |
 | `build_graph.py` | OSM 타일 → 보행 그래프(간선·꼭짓점) CSV, 그늘 공급원 CSV, 꼭짓점 고도 |
 | `unzip_flood.py` | 침수흔적도 zip을 ASCII 파일명으로 푼다(zip 안 한글 파일명이 CP949라 그대로 풀면 깨진다) |
 | `prepare_shelters.py` | 무더위쉼터 CSV(CP949) → bbox 안 쉼터만 UTF-8 CSV로 |

@@ -61,11 +61,11 @@ K=2.0 기준 배율:
 
 ## 4. 사전 계산 배치 스크립트
 
-파일: `BE/db/compute-safety-cost.sql`
+파일: `BE/db/legacy/compute-safety-cost.sql`
 
 실행 순서:
 1. `load-osm-walk-network.sh` 실행 (OSM 적재 완료)
-2. `psql ... -f BE/db/compute-safety-cost.sql` 1회 수동 실행
+2. `psql ... -f BE/db/legacy/compute-safety-cost.sql` 1회 수동 실행
 
 스크립트 내용:
 - `ways` 테이블에 `safety_score SMALLINT`, `safety_cost DOUBLE PRECISION` 컬럼 추가
@@ -126,7 +126,7 @@ GET /api/route
 ### 신규 파일
 
 ```
-BE/db/compute-safety-cost.sql
+BE/db/legacy/compute-safety-cost.sql
 BE/src/main/java/com/safewalk/route/
   RouteController.java
   RouteService.java

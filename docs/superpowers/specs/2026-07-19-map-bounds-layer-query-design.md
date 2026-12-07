@@ -1,7 +1,7 @@
 # 지도 bounds 기반 레이어 조회 API 설계
 
 - **작성일**: 2026-07-19
-- **관련 문서**: `docs/superpowers/specs/2026-07-17-spatial-safety-query-api-design.md`, `db/schema.sql`
+- **관련 문서**: `docs/superpowers/specs/2026-07-17-spatial-safety-query-api-design.md`, `db/legacy/schema.sql`
 - **상태**: 승인됨
 
 ## 배경 / 목적

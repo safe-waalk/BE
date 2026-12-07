@@ -4,7 +4,7 @@
 >
 > **이 플랜은 일반적인 Spring Boot 기능 플랜과 다르다.** Java 코드가 없고, Docker/psql로 실행하는 1회성 데이터 적재 절차다. "테스트"는 JUnit이 아니라 각 단계 뒤에 실행하는 검증 SQL/명령이다.
 >
-> **⚠️ 구현 완료됨 — 이 문서의 명령어를 그대로 재실행하지 말 것.** 실제 실행 과정에서 아래 스텝들의 명령이 몇 군데 틀린 것으로 드러났다 (Windows Git Bash의 Docker 볼륨 경로 변환 문제, `iboates/osm2pgrouting`이 `.pbf`를 직접 못 읽는 문제, `PGPASSWORD`를 무시하는 문제, 기본 `--chunk` 값이 Supabase 커넥션 풀러에서 깨지는 문제 등). **커밋된 실제 스크립트(`db/download-seoul-osm.sh`, `db/load-osm-walk-network.sh`, `db/verify-walk-network.sql`)가 수정된 최종 버전이며, 재실행이 필요하면 이 문서가 아니라 그 스크립트들을 실행할 것.** 각 수정의 근거는 `.superpowers/sdd/task-{2,3,4}-report.md`(로컬 전용, git에는 없음)에 남아있다.
+> **⚠️ 구현 완료됨 — 이 문서의 명령어를 그대로 재실행하지 말 것.** 실제 실행 과정에서 아래 스텝들의 명령이 몇 군데 틀린 것으로 드러났다 (Windows Git Bash의 Docker 볼륨 경로 변환 문제, `iboates/osm2pgrouting`이 `.pbf`를 직접 못 읽는 문제, `PGPASSWORD`를 무시하는 문제, 기본 `--chunk` 값이 Supabase 커넥션 풀러에서 깨지는 문제 등). **커밋된 실제 스크립트(`db/legacy/download-seoul-osm.sh`, `db/legacy/load-osm-walk-network.sh`, `db/legacy/verify-walk-network.sql`)가 수정된 최종 버전이며, 재실행이 필요하면 이 문서가 아니라 그 스크립트들을 실행할 것.** 각 수정의 근거는 `.superpowers/sdd/task-{2,3,4}-report.md`(로컬 전용, git에는 없음)에 남아있다.
 
 **Goal:** 서울 지역 OSM 도보 가능 도로망을 Supabase(PostGIS + pgRouting)에 그래프(노드+엣지)로 적재하고, `pgr_dijkstra`로 실제 경로가 계산되는지 검증한다.
 
@@ -28,19 +28,19 @@
 ### Task 1: pgRouting 확장 활성화
 
 **Files:**
-- Create: `db/pgrouting-extension.sql`
+- Create: `db/legacy/pgrouting-extension.sql`
 
 **Interfaces:**
 - Produces: Supabase DB에 `pgrouting` PostgreSQL 확장이 활성화된 상태 — Task 3(적재)이 이 확장의 `pgr_dijkstra` 등 함수에 의존, Task 4(검증)도 마찬가지.
 
 - [x] **Step 1: 확장 활성화 SQL 파일 작성**
 
-`db/pgrouting-extension.sql`:
+`db/legacy/pgrouting-extension.sql`:
 
 ```sql
 -- pgRouting 확장 활성화 (Supabase에서 1회 실행)
 -- 도보망 그래프 기반 최단경로 계산(pgr_dijkstra 등)에 필요. PostGIS가 먼저 활성화되어 있어야 한다.
--- 실행: psql "host=... sslmode=require" -f db/pgrouting-extension.sql
+-- 실행: psql "host=... sslmode=require" -f db/legacy/pgrouting-extension.sql
 CREATE EXTENSION IF NOT EXISTS pgrouting;
 ```
 
@@ -50,7 +50,7 @@ Run (bash, `.env` 로드 후):
 ```bash
 source .env
 export PGPASSWORD="$SUPABASE_DB_PASSWORD"
-psql "host=$SUPABASE_DB_HOST port=$SUPABASE_DB_PORT dbname=$SUPABASE_DB_NAME user=$SUPABASE_DB_USER sslmode=require" -f db/pgrouting-extension.sql
+psql "host=$SUPABASE_DB_HOST port=$SUPABASE_DB_PORT dbname=$SUPABASE_DB_NAME user=$SUPABASE_DB_USER sslmode=require" -f db/legacy/pgrouting-extension.sql
 ```
 Expected: `CREATE EXTENSION` 출력 (이미 있으면 `NOTICE: extension "pgrouting" already exists, skipping`)
 
@@ -66,7 +66,7 @@ Expected: `pgrouting` 행 1개 반환
 - [x] **Step 4: 커밋**
 
 ```bash
-git add db/pgrouting-extension.sql
+git add db/legacy/pgrouting-extension.sql
 git commit -m "feat: add pgRouting extension activation script"
 ```
 
@@ -76,7 +76,7 @@ git commit -m "feat: add pgRouting extension activation script"
 
 **Files:**
 - Modify: `.gitignore`
-- Create: `db/download-seoul-osm.sh`
+- Create: `db/legacy/download-seoul-osm.sh`
 
 **Interfaces:**
 - Produces: `osm-data/seoul.osm.pbf` 파일 (git에는 커밋 안 됨) — Task 3이 이 파일을 입력으로 사용.
@@ -96,7 +96,7 @@ osm-data/
 
 - [x] **Step 3: 다운로드+클리핑 스크립트 작성**
 
-`db/download-seoul-osm.sh`:
+`db/legacy/download-seoul-osm.sh`:
 
 ```bash
 #!/usr/bin/env bash
@@ -124,11 +124,11 @@ ls -lh osm-data/seoul.osm.pbf
 
 Run:
 ```bash
-chmod +x db/download-seoul-osm.sh
-./db/download-seoul-osm.sh
+chmod +x db/legacy/download-seoul-osm.sh
+./db/legacy/download-seoul-osm.sh
 ```
 Expected: `osm-data/seoul.osm.pbf` 생성, 원본(261MB)보다 훨씬 작은 크기로 출력됨 (서울만 추출했으므로)
-실측: 원본 271MB → 클리핑 후 약 29MB (`iboates/osmium` 사용, Windows Git Bash에서는 `MSYS_NO_PATHCONV=1` 필요 — `db/download-seoul-osm.sh` 참고)
+실측: 원본 271MB → 클리핑 후 약 29MB (`iboates/osmium` 사용, Windows Git Bash에서는 `MSYS_NO_PATHCONV=1` 필요 — `db/legacy/download-seoul-osm.sh` 참고)
 
 - [x] **Step 5: 검증**
 
@@ -139,7 +139,7 @@ Expected: 파일이 존재하고 크기가 0바이트가 아님
 - [x] **Step 6: 커밋**
 
 ```bash
-git add .gitignore db/download-seoul-osm.sh
+git add .gitignore db/legacy/download-seoul-osm.sh
 git commit -m "feat: add script to download and clip Seoul OSM extract"
 ```
 
@@ -148,7 +148,7 @@ git commit -m "feat: add script to download and clip Seoul OSM extract"
 ### Task 3: osm2pgrouting로 Supabase에 적재
 
 **Files:**
-- Create: `db/load-osm-walk-network.sh`
+- Create: `db/legacy/load-osm-walk-network.sh`
 
 **Interfaces:**
 - Consumes: `osm-data/seoul.osm.pbf` (Task 2)
@@ -156,7 +156,7 @@ git commit -m "feat: add script to download and clip Seoul OSM extract"
 
 - [x] **Step 1: 적재 스크립트 작성**
 
-`db/load-osm-walk-network.sh`:
+`db/legacy/load-osm-walk-network.sh`:
 
 ```bash
 #!/usr/bin/env bash
@@ -180,8 +180,8 @@ docker run --rm -v "$(pwd)/osm-data:/data" \
 
 Run:
 ```bash
-chmod +x db/load-osm-walk-network.sh
-./db/load-osm-walk-network.sh
+chmod +x db/legacy/load-osm-walk-network.sh
+./db/legacy/load-osm-walk-network.sh
 ```
 Expected: 에러 없이 종료, "ways", "ways_vertices_pgr" 등 테이블 생성/적재 로그 출력
 
@@ -193,12 +193,12 @@ psql "host=$SUPABASE_DB_HOST port=$SUPABASE_DB_PORT dbname=$SUPABASE_DB_NAME use
   -c "SELECT (SELECT COUNT(*) FROM ways) AS edges, (SELECT COUNT(*) FROM ways_vertices_pgr) AS nodes;"
 ```
 Expected: `edges`, `nodes` 둘 다 0보다 훨씬 큰 값 (서울 지역 규모면 최소 수만 단위)
-실측: `ways` 419,385 edges, `ways_vertices_pgr` 301,489 nodes (`iboates/osm2pgrouting`은 `.pbf`를 직접 못 읽어 osmium으로 XML 변환 후 적재, `PGPASSWORD` 대신 `--password` 플래그 필요, 기본 `--chunk 20000`은 Supabase 커넥션 풀러에서 way 300000 지점에서 재현성 있게 깨져서 `--chunk 1000000`으로 우회 — `db/load-osm-walk-network.sh` 참고)
+실측: `ways` 419,385 edges, `ways_vertices_pgr` 301,489 nodes (`iboates/osm2pgrouting`은 `.pbf`를 직접 못 읽어 osmium으로 XML 변환 후 적재, `PGPASSWORD` 대신 `--password` 플래그 필요, 기본 `--chunk 20000`은 Supabase 커넥션 풀러에서 way 300000 지점에서 재현성 있게 깨져서 `--chunk 1000000`으로 우회 — `db/legacy/load-osm-walk-network.sh` 참고)
 
 - [x] **Step 4: 커밋**
 
 ```bash
-git add db/load-osm-walk-network.sh
+git add db/legacy/load-osm-walk-network.sh
 git commit -m "feat: add script to load Seoul OSM data into pgRouting tables"
 ```
 
@@ -207,18 +207,18 @@ git commit -m "feat: add script to load Seoul OSM data into pgRouting tables"
 ### Task 4: `pgr_dijkstra` 샘플 쿼리 검증
 
 **Files:**
-- Create: `db/verify-walk-network.sql`
+- Create: `db/legacy/verify-walk-network.sql`
 
 **Interfaces:**
 - Consumes: `ways`, `ways_vertices_pgr` (Task 3)
 
 - [x] **Step 1: 검증 쿼리 작성**
 
-`db/verify-walk-network.sql`:
+`db/legacy/verify-walk-network.sql`:
 
 ```sql
 -- pgr_dijkstra 동작 검증: 서울시청 인근 두 지점 사이 경로 계산
--- 실행: psql "host=... sslmode=require" -f db/verify-walk-network.sql
+-- 실행: psql "host=... sslmode=require" -f db/legacy/verify-walk-network.sql
 SELECT * FROM pgr_dijkstra(
   'SELECT gid AS id, source, target, cost, reverse_cost FROM ways',
   (SELECT id FROM ways_vertices_pgr ORDER BY the_geom <-> ST_SetSRID(ST_MakePoint(126.9780, 37.5665), 4326) LIMIT 1),
@@ -231,7 +231,7 @@ SELECT * FROM pgr_dijkstra(
 
 Run:
 ```bash
-psql "host=$SUPABASE_DB_HOST port=$SUPABASE_DB_PORT dbname=$SUPABASE_DB_NAME user=$SUPABASE_DB_USER sslmode=require" -f db/verify-walk-network.sql
+psql "host=$SUPABASE_DB_HOST port=$SUPABASE_DB_PORT dbname=$SUPABASE_DB_NAME user=$SUPABASE_DB_USER sslmode=require" -f db/legacy/verify-walk-network.sql
 ```
 Expected: 빈 결과가 아니라, `seq`/`node`/`edge`/`cost`/`agg_cost` 컬럼을 가진 여러 행이 반환됨 (경로가 여러 엣지로 구성됨을 의미)
 실측: 39행 반환(38홉), 마지막 행 `edge=-1`로 정상 종료, `agg_cost ≈ 0.0127`(도 단위, 약 1.4km — 두 테스트 좌표 간 직선거리 약 1km 기준으로 타당한 도보 우회 비율)
@@ -244,6 +244,6 @@ Expected: 빈 결과가 아니라, `seq`/`node`/`edge`/`cost`/`agg_cost` 컬럼�
 - [x] **Step 4: 커밋**
 
 ```bash
-git add db/verify-walk-network.sql
+git add db/legacy/verify-walk-network.sql
 git commit -m "test: add pgr_dijkstra verification query for Seoul walk network"
 ```

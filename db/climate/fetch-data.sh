@@ -14,7 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/bbox.env"
 OUT="osm-data"
 mkdir -p "$OUT/raw/flood"
 
-# osmium: 로컬에 있으면 그대로, 없으면 Docker 이미지(db/download-seoul-osm.sh와 같은 것)로 돌린다.
+# osmium: 로컬에 있으면 그대로, 없으면 Docker 이미지(db/legacy/download-seoul-osm.sh와 같은 것)로 돌린다.
 osmium_run() {
   if command -v osmium > /dev/null 2>&1; then
     (cd "$OUT" && osmium "$@")

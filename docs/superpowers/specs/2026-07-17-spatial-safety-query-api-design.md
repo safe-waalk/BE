@@ -1,7 +1,7 @@
 # 공간 조회 API (Safety Summary) 설계
 
 - **작성일**: 2026-07-17
-- **관련 문서**: `safewalk_finetuning_project_plan.md` (Desktop), `db/schema.sql`
+- **관련 문서**: `safewalk_finetuning_project_plan.md` (Desktop), `db/legacy/schema.sql`
 - **상태**: 승인됨
 
 ## 배경 / 목적

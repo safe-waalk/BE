@@ -73,8 +73,9 @@ CREATE INDEX IF NOT EXISTS idx_ways_vertices_pgr_component ON ways_vertices_pgr 
 CREATE INDEX IF NOT EXISTS idx_cooling_shelter_geom       ON cooling_shelter   USING GIST (geom);
 CREATE INDEX IF NOT EXISTS idx_flood_trace_geom           ON flood_trace       USING GIST (geom);
 
--- ── 기존 안전 레이어 (db/schema.sql과 같은 DDL을 재실행 가능하게) ──────────
--- db/schema.sql은 IF NOT EXISTS가 없어 두 번 실행하면 실패하므로 여기서 같은 정의를 다시 만든다.
+-- ── 기존 안전 레이어 (옛 db/legacy/schema.sql의 DDL을 재실행 가능하게) ──────────
+-- db/legacy/schema.sql은 IF NOT EXISTS가 없어 두 번 실행하면 실패하므로 여기서 같은 정의를 다시 만든다.
+-- report는 여기서 제약을 더했다(이 파일이 현행 정의다).
 -- 기존 SAFE 모드와 /api/safety/layers가 죽지 않도록 빈 테이블로라도 있어야 한다.
 CREATE TABLE IF NOT EXISTS crime_zone (
     id    BIGSERIAL PRIMARY KEY,

@@ -168,7 +168,7 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 |---|---|
 | `db/cleanup/trim-safety-layers-to-service-area.sql` | 안전 레이어에서 서비스 지역 밖·좌표 없는 행 삭제. 실행 전 `pg_dump` 백업 필수 |
 | `db/security/enable-rls.sql` | public 테이블 RLS 활성화로 Data API(anon 키) 접근 차단. BE에는 영향 없음 |
-| `db/schema.sql`, `db/pgrouting-extension.sql`, `db/download-seoul-osm.sh`, `db/load-osm-walk-network.sh`, `db/verify-walk-network.sql` | Supabase 안전 레이어 스키마와 OSM 보행망 재적재(osm2pgrouting) |
+| `db/legacy/` | 옛 스키마·osm2pgrouting 보행망 적재·안전 비용 스크립트. `db/climate`로 대체돼 쓰지 않는다 |
 
 ## 보안·운영 설정
 
