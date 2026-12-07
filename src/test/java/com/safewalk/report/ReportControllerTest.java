@@ -38,6 +38,15 @@ class ReportControllerTest {
     }
 
     @Test
+    void tooLongContentReturns400() throws Exception {
+        String content = "가".repeat(ReportController.MAX_CONTENT_LENGTH + 1);
+        mockMvc.perform(post("/api/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"" + content + "\",\"lat\":37.5,\"lng\":127.0}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void latOutOfRangeReturns400() throws Exception {
         mockMvc.perform(post("/api/reports")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -97,7 +106,7 @@ class ReportControllerTest {
 
     @Test
     void getReportsReturns200WithList() throws Exception {
-        when(reportService.findAll()).thenReturn(List.of(
+        when(reportService.findApproved()).thenReturn(List.of(
                 new ReportResponse(1L, "테스트 신고", "LIGHTING", "HIGH", "PENDING",
                         37.5, 127.0, LocalDateTime.of(2026, 7, 19, 12, 0))
         ));

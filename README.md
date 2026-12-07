@@ -92,6 +92,19 @@ FE를 포함한 외부 소비자를 위한 API 계약은 이 문서를 기준으
 SAFEWALK_CORS_ALLOWED_ORIGINS=https://safewalk.example.com,http://localhost:5173
 ```
 
+### 요청 제한과 보안 헤더
+
+- IP별 분당 요청 한도(단일 인스턴스 기준): `/api/route` 30회, `POST/GET /api/reports` 5회, `/api/safety/**`·`/api/climate/**` 300회.
+  넘으면 `429`와 `Retry-After` 헤더. 환경변수 `SAFEWALK_RATE_LIMIT_ROUTE`/`_REPORT`/`_MAP`으로 조정한다.
+  리버스 프록시 뒤라면 `server.forward-headers-strategy=native`를 켜야 실제 클라이언트 IP로 센다.
+- 모든 응답에 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+  `Content-Security-Policy: default-src 'none'`, `Cache-Control: no-store`.
+- `GET /api/reports`는 검토가 끝난(`APPROVED`) 신고만 최근 100건 보여 준다. 신고 본문은 500자까지.
+- `/api/health/db`는 `{"status":"ok"}`만, `/api/health/db/counts`는 공개 레이어의 대략적 행 수(통계값)만 내보낸다.
+- 컨테이너는 root가 아닌 사용자로 실행한다(Dockerfile).
+- `/api/route`는 출발·도착 직선거리 20km 이내만 받고(400), 출발·도착이 같은 꼭짓점이면 400을 돌려준다.
+  탐색은 출발·도착을 감싼 범위(여유 max(1km, 거리의 50%))의 간선으로만 하고, 길이 없으면 범위를 넓혀 한 번 더 찾는다.
+
 ### 에러 응답 공통
 
 모든 에러는 RFC 9457 Problem Details(`application/problem+json`) 한 가지 형식이다.

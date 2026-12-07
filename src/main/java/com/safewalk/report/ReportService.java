@@ -35,12 +35,14 @@ public class ReportService {
         return jdbcTemplate.queryForObject(sql, params, ReportService::mapRow);
     }
 
-    public List<ReportResponse> findAll() {
+    public List<ReportResponse> findApproved() {
         String sql = """
                 SELECT id, content, category, severity, status,
                        ST_Y(geom) AS lat, ST_X(geom) AS lng, created_at
                 FROM report
+                WHERE status = 'APPROVED'
                 ORDER BY created_at DESC
+                LIMIT 100
                 """;
         return jdbcTemplate.query(sql, new MapSqlParameterSource(), ReportService::mapRow);
     }

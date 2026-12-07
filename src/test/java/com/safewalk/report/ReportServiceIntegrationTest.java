@@ -17,7 +17,7 @@ class ReportServiceIntegrationTest {
     private ReportService reportService;
 
     @Test
-    void savedReportAppearsInList() {
+    void pendingReportIsNotInPublicList() {
         ReportRequest request = new ReportRequest("골목 가로등 없음", 37.5665, 126.9780, "LIGHTING", "HIGH");
         ReportResponse saved = reportService.save(request);
 
@@ -27,8 +27,9 @@ class ReportServiceIntegrationTest {
         assertThat(saved.category()).isEqualTo("LIGHTING");
         assertThat(saved.severity()).isEqualTo("HIGH");
 
-        List<ReportResponse> all = reportService.findAll();
-        assertThat(all).anyMatch(r -> r.id() == saved.id());
+        List<ReportResponse> all = reportService.findApproved();
+        // 검토 전(PENDING) 신고는 공개 목록에 나오지 않는다
+        assertThat(all).noneMatch(r -> r.id() == saved.id());
     }
 
     @Test
