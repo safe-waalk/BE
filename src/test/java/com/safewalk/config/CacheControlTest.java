@@ -17,6 +17,7 @@ import com.safewalk.safety.SafetyLayerController;
 import com.safewalk.safety.SafetyLayerQueryService;
 import com.safewalk.safety.SafetyQueryService;
 import com.safewalk.safety.SafetyScoreController;
+import com.safewalk.safety.dto.SafetyFeatures;
 import com.safewalk.safety.dto.CrimeZoneSummary;
 import com.safewalk.safety.dto.InfraSummary;
 import com.safewalk.safety.dto.SafetyLayerResponse;
@@ -69,6 +70,9 @@ class CacheControlTest {
 
     @BeforeEach
     void stubServices() {
+        // 안전 점수 API는 시설 원자료(SafetyFeatures)로 점수를 계산한다
+        when(safetyQueryService.getScoreFeatures(anyDouble(), anyDouble()))
+                .thenReturn(new SafetyFeatures(0, 300, 0, 300, 300, 0, 500, 100));
         when(safetyQueryService.getSummary(anyDouble(), anyDouble())).thenReturn(new SafetySummaryResponse(
                 new InfraSummary(1, 10.0), new InfraSummary(2, 20.0), new InfraSummary(0, null),
                 new CrimeZoneSummary(0, null, null)));
