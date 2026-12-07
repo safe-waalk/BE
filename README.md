@@ -73,7 +73,9 @@ src/main/java/com/safewalk/
 ├─ climate/                무더위쉼터·침수흔적 레이어, 경보 시뮬레이션
 └─ report/                 위험 신고
 db/
-├─ climate/                보행 그래프 + 기후·안전 비용 적재 스크립트
+├─ climate/                보행 그래프 + 기후·안전 비용 적재 스크립트 (현행)
+├─ migrations/             이미 적재된 DB용 일회성 변경 SQL
+├─ legacy/                 db/climate로 대체된 옛 스크립트 (실행하지 않음)
 ├─ cleanup/                안전 레이어 정리 SQL
 ├─ security/               Supabase RLS 설정 SQL
 └─ test-fixture/           CI용 데이터 픽스처 생성 스크립트
@@ -102,7 +104,7 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 
 **`/api/route`**
 - 출발·도착은 서비스 지역 안, 직선거리 20km 이내. 같은 꼭짓점으로 스냅되면 400
-- 각 좌표는 가장 가까운 꼭짓점으로 스냅. 1000m 넘게 떨어지거나 길이 연결되지 않으면 404
+- 각 좌표는 본 연결망(꼭짓점이 가장 많은 연결 요소, `ways_vertices_pgr.component`)의 가장 가까운 꼭짓점으로만 스냅. 500m 넘게 떨어지거나 길이 연결되지 않으면 404
 - 탐색은 출발·도착을 감싼 범위의 간선만 쓴다. 1차 여유 1~2.5km(거리의 25%), 길이 없으면 2~4km(50%)로 한 번 더 찾는다
 - 응답: `coordinates`(실제 형상점), `totalDistanceMeters`, `estimatedSafetyScore`, `exposure`(`shadeRatio`, `floodZoneMeters`, `underpassMeters`, 모든 모드)
 - `shelters`: `HEAT`에서만 경로 150m 이내 쉼터 최대 20개 (다른 모드는 `[]`)
@@ -158,9 +160,16 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 1. 로컬 DB 실행: `docker compose -f docker-compose.local.yml up -d`
 2. 원천 데이터 받기 (없을 때만): `./db/climate/fetch-data.sh` (OSM, SRTM, 무더위쉼터, 침수흔적도)
 3. 안전 레이어 복사: `./db/climate/import-safety-from-supabase.sh` (Supabase → 로컬, `.env` 필요)
-4. 그래프·기후·비용 적재 + 검증: `./db/climate/load.sh` (몇 번 돌려도 같은 결과)
+4. 그래프·기후·비용 적재 + 연결 요소 + 검증: `./db/climate/load.sh` (몇 번 돌려도 같은 결과)
 
 적재 범위는 `db/climate/bbox.env` 한 곳에서 바꾼다.
+
+| 항목 | 내용 |
+|---|---|
+| 현행 적재 스크립트 | `db/climate` (옛 스크립트는 `db/legacy`, 실행하지 않음) |
+| 연결 요소 | `db/climate/components.sql`이 `ways_vertices_pgr.component`를 채운다. `load.sh`가 비용 계산 뒤에 실행한다 |
+| 기존 DB 변경 | `db/migrations/*.sql`을 파일 이름의 날짜 순으로 실행한다. 몇 번 실행해도 같은 상태가 된다 |
+| 운영 DB 준비 순서 | `schema.sql` → `db/migrations` → `load.sh`(`components.sql`) → `enable-rls.sql`. 자세히는 [docs/deploy-be.md](docs/deploy-be.md#8-db-준비-순서) |
 
 **운영(Supabase) 관련 스크립트**
 
@@ -226,6 +235,8 @@ SPRING_PROFILES_ACTIVE=local ./gradlew test
 
 ## 배포 메모
 
+Cloud Run(서울 리전)·Supabase 기준 절차는 [docs/deploy-be.md](docs/deploy-be.md)에 있다(인스턴스 수, Secret Manager, CORS 직접 호출, 클라이언트 IP 확인, 헬스 체크, DB 준비 순서).
+
 배포 전 확인:
 
 - [ ] 단위·통합 테스트 통과
@@ -234,6 +245,7 @@ SPRING_PROFILES_ACTIVE=local ./gradlew test
 - [ ] 플랫폼 프록시가 공인 대역이면 `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` 설정 (모든 출처를 믿게 넓히지 않는다)
 - [ ] 여러 인스턴스로 늘리면 요청 제한을 게이트웨이나 공유 저장소 기반으로 옮긴다
 - [ ] Supabase에 `db/security/enable-rls.sql` 적용 여부 확인
+- [ ] 운영 DB에 `db/migrations`(2026-12-07 연결 요소·report 제약) 적용
 - [ ] 운영 DB에 경로·기후 테이블(`ways`, `ways_vertices_pgr`, `cooling_shelter`, `flood_trace`)과 비용 컬럼이 있는지 `/api/health/db/counts`로 확인
 
 설계 배경은 [docs/superpowers/specs](docs/superpowers/specs) (경로: [route-api](docs/superpowers/specs/2026-07-21-route-api-design.md), 기후 경로: [climate-route](docs/superpowers/specs/2026-11-10-climate-route-design.md)), 신고 API 인수인계는 [docs/report-api-onboarding.md](docs/report-api-onboarding.md).
