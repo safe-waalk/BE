@@ -41,18 +41,20 @@ public enum RouteMode {
      * 밤(night)에는 인적이 드문 지하 구간을 피한다.
      *  - 폭염(HEAT): 낮에는 지붕 있는 지하보도가 좋은 그늘이라 밤에만 보행자 지하보도를 피한다(지하차도는 비용 식에서 이미 피함).
      *  - 안전(SAFE): 밤 귀갓길이 목적이라 보행자 지하보도와 지하차도 옆 보도를 모두 피한다.
-     * 호우 경보(rainAlert) 중에는 안전(SAFE) 경로도 침수 흔적 구역을 호우 경로와 같은 배수로 피한다.
-     * 최단·호우 모드는 상황에 따라 바뀌지 않는다(호우 경로는 침수 회피가 이미 비용 식에 있다).
+     * 호우 경보(rainAlert) 중에는 안전(SAFE) 경로도 호우 경로와 같은 배수로 침수 흔적 구역과 지하 구간(지하보도·지하차도)을 피한다.
+     * 지하 구간은 시간대와 관계없이 호우 배수(×30)를 쓰고, 밤 배수(×10)와 겹치면 곱하지 않고 큰 값 하나만 쓴다.
+     * 최단·호우 모드는 상황에 따라 바뀌지 않는다(호우 경로는 침수·지하 구간 회피가 이미 비용 식에 있다).
      */
     String edgesSql(SearchEnvelope envelope, boolean night, boolean rainAlert) {
         StringBuilder factor = new StringBuilder();
-        if (night && this == HEAT) {
-            factor.append(" * CASE WHEN underpass = 'PEDESTRIAN' THEN ").append(NIGHT_UNDERPASS_FACTOR).append(" ELSE 1 END");
-        } else if (night && this == SAFE) {
-            factor.append(" * CASE WHEN underpass IN ('PEDESTRIAN', 'ROAD') THEN ").append(NIGHT_UNDERPASS_FACTOR).append(" ELSE 1 END");
-        }
-        if (rainAlert && this == SAFE) {
+        if (this == SAFE && rainAlert) {
+            // 지하 구간 전체(<> 'NONE')가 밤 배수 대상(PEDESTRIAN, ROAD)을 포함하므로 한 CASE로 큰 배수만 적용된다
+            factor.append(" * CASE WHEN underpass <> 'NONE' THEN ").append(RAIN_ALERT_UNDERPASS_FACTOR).append(" ELSE 1 END");
             factor.append(" * CASE WHEN in_flood_zone THEN ").append(RAIN_ALERT_FLOOD_FACTOR).append(" ELSE 1 END");
+        } else if (this == SAFE && night) {
+            factor.append(" * CASE WHEN underpass IN ('PEDESTRIAN', 'ROAD') THEN ").append(NIGHT_UNDERPASS_FACTOR).append(" ELSE 1 END");
+        } else if (this == HEAT && night) {
+            factor.append(" * CASE WHEN underpass = 'PEDESTRIAN' THEN ").append(NIGHT_UNDERPASS_FACTOR).append(" ELSE 1 END");
         }
         return "SELECT gid AS id, source, target, " + costExpression + factor + " AS cost, "
                 + reverseCostExpression + factor + " AS reverse_cost FROM ways"
@@ -63,4 +65,7 @@ public enum RouteMode {
 
     // compute_costs.sql의 rain_cost 침수 배수와 같은 값
     static final int RAIN_ALERT_FLOOD_FACTOR = 8;
+
+    // compute_costs.sql의 rain_cost 지하 구간(underpass <> 'NONE') 배수와 같은 값. 밤 배수보다 커야 한다
+    static final int RAIN_ALERT_UNDERPASS_FACTOR = 30;
 }

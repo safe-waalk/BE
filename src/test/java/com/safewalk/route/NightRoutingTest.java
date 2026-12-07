@@ -43,12 +43,51 @@ class NightRoutingTest {
     @Test
     void safeAvoidsFloodZonesOnlyDuringRainAlert() {
         assertThat(RouteMode.SAFE.edgesSql(ENV, false, true)).contains("CASE WHEN in_flood_zone THEN 8 ELSE 1 END");
+        assertThat(RouteMode.SAFE.edgesSql(ENV, true, true)).contains("CASE WHEN in_flood_zone THEN 8 ELSE 1 END");
         assertThat(RouteMode.SAFE.edgesSql(ENV, false, false)).doesNotContain("in_flood_zone");
-        // 밤 + 호우 경보면 두 배수가 모두 붙는다
-        assertThat(RouteMode.SAFE.edgesSql(ENV, true, true)).contains("underpass IN").contains("in_flood_zone");
+        assertThat(RouteMode.SAFE.edgesSql(ENV, true, false)).doesNotContain("in_flood_zone");
+    }
+
+    @Test
+    void safeDuringRainAlertByDayAvoidsAllUnderpassesTimes30() {
+        String sql = RouteMode.SAFE.edgesSql(ENV, false, true);
+        assertThat(sql).contains("CASE WHEN underpass <> 'NONE' THEN 30 ELSE 1 END");
+        assertThat(sql).doesNotContain("THEN 10");
+    }
+
+    @Test
+    void safeDuringRainAlertAtNightUsesOnlyTheLargerUnderpassFactor() {
+        String sql = RouteMode.SAFE.edgesSql(ENV, true, true);
+        // ×30 하나만 — 밤 ×10과 곱해 ×300이 되지 않는다
+        assertThat(sql).contains("CASE WHEN underpass <> 'NONE' THEN 30 ELSE 1 END");
+        assertThat(sql).doesNotContain("THEN 10").doesNotContain("underpass IN");
+        // cost와 reverse_cost에 한 번씩
+        assertThat(sql.split("underpass", -1)).hasSize(3);
+        assertThat(sql).isEqualTo(RouteMode.SAFE.edgesSql(ENV, false, true));
+    }
+
+    @Test
+    void safeWithoutAlertUsesNightFactorAtNightAndNothingByDay() {
+        assertThat(RouteMode.SAFE.edgesSql(ENV, true, false))
+                .contains("CASE WHEN underpass IN ('PEDESTRIAN', 'ROAD') THEN 10 ELSE 1 END")
+                .doesNotContain("THEN 30");
+        assertThat(RouteMode.SAFE.edgesSql(ENV, false, false))
+                .isEqualTo("SELECT gid AS id, source, target, COALESCE(safety_cost, cost) AS cost, "
+                        + "COALESCE(safety_cost, cost) AS reverse_cost FROM ways WHERE the_geom && " + ENV.toSql());
+    }
+
+    @Test
+    void rainAlertDoesNotChangeOtherModes() {
         for (RouteMode mode : new RouteMode[]{RouteMode.SHORTEST, RouteMode.HEAT, RouteMode.RAIN}) {
             assertThat(mode.edgesSql(ENV, false, true)).isEqualTo(mode.edgesSql(ENV, false, false));
+            assertThat(mode.edgesSql(ENV, true, true)).isEqualTo(mode.edgesSql(ENV, true, false));
         }
+    }
+
+    @Test
+    void rainAlertUnderpassFactorMatchesRainCostAndExceedsNightFactor() {
+        assertThat(RouteMode.RAIN_ALERT_UNDERPASS_FACTOR).isEqualTo(30);
+        assertThat(RouteMode.RAIN_ALERT_UNDERPASS_FACTOR).isGreaterThan(RouteMode.NIGHT_UNDERPASS_FACTOR);
     }
 
     @Test
