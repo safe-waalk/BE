@@ -33,8 +33,16 @@ class NightRoutingTest {
     }
 
     @Test
+    void safeAvoidsAllUnderpassesOnlyAtNight() {
+        assertThat(RouteMode.SAFE.edgesSql(ENV, true)).contains("underpass IN ('PEDESTRIAN', 'ROAD')");
+        assertThat(RouteMode.SAFE.edgesSql(ENV, false)).doesNotContain("underpass");
+        String body = RouteService.sqlLiteralBody(RouteMode.SAFE.edgesSql(ENV, true));
+        assertThat(body).contains("''PEDESTRIAN'', ''ROAD''");
+    }
+
+    @Test
     void otherModesIgnoreNight() {
-        for (RouteMode mode : new RouteMode[]{RouteMode.SAFE, RouteMode.SHORTEST, RouteMode.RAIN}) {
+        for (RouteMode mode : new RouteMode[]{RouteMode.SHORTEST, RouteMode.RAIN}) {
             assertThat(mode.edgesSql(ENV, true)).isEqualTo(mode.edgesSql(ENV, false));
         }
     }

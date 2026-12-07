@@ -33,13 +33,18 @@ public enum RouteMode {
     }
 
     /**
-     * night이면 폭염(HEAT) 경로에서 보행자 지하보도에 비용을 더 얹어 피한다. 낮에는 지붕 있는 지하보도가 좋은 그늘이지만
-     * 밤 귀갓길에는 인적이 드문 지하 구간이 위험 요소라서다. 다른 모드는 낮밤 차이가 없다.
+     * 밤(night)에는 인적이 드문 지하 구간을 피하도록 비용을 더 얹는다.
+     * 폭염(HEAT): 낮에는 지붕 있는 지하보도가 좋은 그늘이라 밤에만 보행자 지하보도를 피한다(지하차도는 비용 식에서 이미 피함).
+     * 안전(SAFE): 밤 귀갓길이 목적이라 보행자 지하보도와 지하차도 옆 보도를 모두 피한다.
+     * 최단·호우 모드는 낮밤 차이가 없다.
      */
     String edgesSql(SearchEnvelope envelope, boolean night) {
-        String nightFactor = night && this == HEAT
-                ? " * CASE WHEN underpass = 'PEDESTRIAN' THEN " + NIGHT_UNDERPASS_FACTOR + " ELSE 1 END"
-                : "";
+        String nightFactor = "";
+        if (night && this == HEAT) {
+            nightFactor = " * CASE WHEN underpass = 'PEDESTRIAN' THEN " + NIGHT_UNDERPASS_FACTOR + " ELSE 1 END";
+        } else if (night && this == SAFE) {
+            nightFactor = " * CASE WHEN underpass IN ('PEDESTRIAN', 'ROAD') THEN " + NIGHT_UNDERPASS_FACTOR + " ELSE 1 END";
+        }
         return "SELECT gid AS id, source, target, " + costExpression + nightFactor + " AS cost, "
                 + reverseCostExpression + nightFactor + " AS reverse_cost FROM ways"
                 + " WHERE the_geom && " + envelope.toSql();
