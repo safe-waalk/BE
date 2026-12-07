@@ -49,4 +49,26 @@ class RouteServiceIntegrationTest {
                 .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode())
                         .isEqualTo(HttpStatus.NOT_FOUND));
     }
+
+    @Test
+    void mainComponentIsTheLargestOne() {
+        assertThat(routeService.mainComponent()).isPresent();
+    }
+
+    @Test
+    void pointNextToSmallIslandSnapsToMainNetwork() {
+        // 꼭짓점 238449는 작은 연결 요소(본 연결망에서 약 375m). 예전에는 여기에 스냅돼 경로를 못 찾았다
+        RouteResponse route = routeService.findRoute(37.4480163, 127.015563, 37.4530, 127.0200, "SHORTEST");
+        assertThat(route.coordinates()).isNotEmpty();
+    }
+
+    @Test
+    void pointFartherThan500mFromMainNetworkReturns404() {
+        // 꼭짓점 241737은 작은 연결 요소이고 본 연결망까지 약 700m
+        assertThatThrownBy(() ->
+                routeService.findRoute(37.622752, 126.9713196, 37.6180, 126.9750, "SAFE"))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode())
+                        .isEqualTo(HttpStatus.NOT_FOUND));
+    }
 }

@@ -6,7 +6,10 @@ import com.safewalk.route.dto.Coordinate;
 import com.safewalk.route.dto.RefugePoint;
 import com.safewalk.route.dto.RouteResponse;
 import com.safewalk.route.dto.RouteShelter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -19,11 +22,14 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 public class RouteService {
 
-    private static final double MAX_SNAP_DISTANCE_M = 1000.0;
+    private static final Logger log = LoggerFactory.getLogger(RouteService.class);
+
+    static final double MAX_SNAP_DISTANCE_M = 500.0;
 
     /** 도보 귀갓길로 보기 어려운 거리. 서울 전역 그래프에서 과도한 탐색을 막는 상한이기도 하다. */
     static final double MAX_ROUTE_DISTANCE_M = 20_000.0;
@@ -52,6 +58,8 @@ public class RouteService {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final Clock clock;
+    /** 본 연결망(꼭짓점이 가장 많은 연결 요소) 번호. 첫 요청에서 한 번 읽어 둔다. 비어 있으면 component 정보가 없는 DB */
+    private volatile Optional<Long> mainComponent;
 
     @Autowired
     public RouteService(NamedParameterJdbcTemplate jdbcTemplate) {
@@ -312,20 +320,58 @@ public class RouteService {
         return refuges.isEmpty() ? null : refuges.get(0);
     }
 
-    private long findNearestNode(double lat, double lng) {
-        String sql = """
+    /**
+     * 본 연결망 번호. ways_vertices_pgr.component(pgr_connectedComponents 결과)에서 꼭짓점이 가장 많은 요소를 고른다.
+     * 그래프는 적재 때만 바뀌므로 프로세스당 한 번만 계산한다(component 인덱스만 읽어 수십 ms).
+     * component 컬럼이 없거나 비어 있는 DB(옛 스키마)면 빈 값 — 이때는 연결 요소를 가리지 않고 스냅한다.
+     */
+    Optional<Long> mainComponent() {
+        Optional<Long> cached = mainComponent;
+        if (cached != null) {
+            return cached;
+        }
+        Optional<Long> found;
+        try {
+            List<Long> rows = jdbcTemplate.getJdbcTemplate().queryForList("""
+                    SELECT component FROM ways_vertices_pgr
+                    WHERE component IS NOT NULL
+                    GROUP BY component
+                    ORDER BY count(*) DESC, component
+                    LIMIT 1
+                    """, Long.class);
+            found = rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+        } catch (DataAccessException e) {
+            found = Optional.empty();
+        }
+        if (found.isEmpty()) {
+            log.warn("ways_vertices_pgr.component가 비어 있어 연결 요소를 가리지 않고 스냅합니다");
+        }
+        mainComponent = found;
+        return found;
+    }
+
+    /** 가장 가까운 꼭짓점 SQL. 본 연결망 번호가 있으면 그 요소의 꼭짓점만 본다(GIST KNN 순서 스캔 + 필터). */
+    static String nearestNodeSql(boolean filterComponent) {
+        return """
                 SELECT
                     id,
                     ST_Distance(the_geom::geography,
                         ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) AS dist_m
                 FROM ways_vertices_pgr
+                %s
                 ORDER BY the_geom <-> ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)
                 LIMIT 1
-                """;
+                """.formatted(filterComponent ? "WHERE component = :component" : "");
+    }
+
+    private long findNearestNode(double lat, double lng) {
+        Optional<Long> component = mainComponent();
+        String sql = nearestNodeSql(component.isPresent());
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("lat", lat)
                 .addValue("lng", lng);
+        component.ifPresent(c -> params.addValue("component", c));
 
         Map<String, Object> row;
         try {
