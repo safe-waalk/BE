@@ -7,7 +7,7 @@
 - OSM은 Geofabrik 대한민국 PBF를 bbox로 잘라 `osmium tags-filter`로 보행·그늘 관련 요소만 남긴 `osm-data/seoul-walk.osm`을 쓴다.
   `seoul-walk.osm`이 없으면 예전 방식(`tiles/t*.osm`, OSM API 타일)으로 동작한다.
 - SAFE 비용은 이미 Supabase에 적재된 안전 레이어를 `import-safety-from-supabase.sh`로 로컬 DB에 복사한 뒤
-  `compute_costs.sql`이 `/api/safety/score`와 같은 식으로 간선마다 계산한다. 안전 레이어가 비어 있으면 NULL로 둔다.
+  `compute_costs.sql`이 `db/safety-score/`의 백분위 점수식(`/api/safety/score`와 같은 식)으로 간선마다 계산한다. 안전 레이어가 비어 있으면 NULL로 둔다.
 - 서울 전역에서도 공간 인덱스를 타도록 침수·쉼터·안전 거리 판정은 EPSG:5186 사본(`climate_work.*5186`)으로 한다.
 - 시연 구간: 한성대입구역(37.5884, 127.0062) → 한성대학교(37.5826, 127.0103)
 

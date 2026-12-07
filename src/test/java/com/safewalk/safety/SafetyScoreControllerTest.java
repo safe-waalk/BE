@@ -1,8 +1,6 @@
 package com.safewalk.safety;
 
-import com.safewalk.safety.dto.CrimeZoneSummary;
-import com.safewalk.safety.dto.InfraSummary;
-import com.safewalk.safety.dto.SafetySummaryResponse;
+import com.safewalk.safety.dto.SafetyFeatures;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -44,19 +42,18 @@ class SafetyScoreControllerTest {
 
     @Test
     void validRequestReturnsComputedScore() throws Exception {
-        SafetySummaryResponse mockSummary = new SafetySummaryResponse(
-                new InfraSummary(0, null),
-                new InfraSummary(0, null),
-                new InfraSummary(0, null),
-                new CrimeZoneSummary(0, null, null)
-        );
-        when(safetyQueryService.getSummary(anyDouble(), anyDouble())).thenReturn(mockSummary);
+        SafetyFeatures nothingAround = new SafetyFeatures(0, 300, 0, 300, 300, 0, 500, 100);
+        when(safetyQueryService.getScoreFeatures(anyDouble(), anyDouble())).thenReturn(nothingAround);
 
         mockMvc.perform(get("/api/safety/score").param("lat", "37.5665").param("lng", "126.9780"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.score").value(70))
+                .andExpect(jsonPath("$.score").value(40))
+                .andExpect(jsonPath("$.baseScore").value(40.0))
                 .andExpect(jsonPath("$.crimePenalty").value(0.0))
                 .andExpect(jsonPath("$.cctvBonus").value(0.0))
-                .andExpect(jsonPath("$.lightBonus").value(0.0));
+                .andExpect(jsonPath("$.lightBonus").value(0.0))
+                .andExpect(jsonPath("$.bellBonus").value(0.0))
+                .andExpect(jsonPath("$.lightDataAvailable").value(true))
+                .andExpect(jsonPath("$.bellDataAvailable").value(true));
     }
 }

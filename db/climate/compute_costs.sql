@@ -96,60 +96,24 @@ SET heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio))
                          * CASE WHEN underpass <> 'NONE' THEN 30 ELSE 1 END;
 
 -- ── 안전 점수·비용 (SAFE 모드) ────────────────────────────────
--- 이미 적재된 안전 레이어(crime_zone, cctv, security_light)로 간선 중점의 안전점수를 매긴다.
--- 식은 /api/safety/score(SafetyScoreCalculator)와 같다. 그래야 지점 점수와 경로 점수가 같은 잣대가 된다.
---   score = clamp(70 - 범죄등급/10*35 + CCTV(근접 15 + 밀도 10) + 보안등(근접 10 + 밀도 10), 0, 100)
---   반경: CCTV·범죄 150m, 보안등 100m. 밀도 상한: CCTV 6개, 보안등 8개
---   safety_cost = cost * (1 + (100 - score)/100 * 2)   (점수 100이면 거리 그대로, 0이면 3배)
+-- 서울 간선 실측 분포 기준의 백분위 점수다. 식과 기준값은 db/safety-score/에 있고
+-- /api/safety/score(SafetyScoreCalculator)와 같다. 그래야 지점 점수와 경로 점수가 같은 잣대가 된다.
+--   01-features.sql: 간선별 CCTV·보안등·안심벨·범죄주의구역 원자료(way_safety_features)
+--   02-score.sql   : 백분위 점수(40~100, 범죄주의구역 등급당 4% 감점)와
+--                    safety_cost = cost * (1 + (100 - score)/100 * 2)
+-- 보안등·안심벨 공공데이터가 빠진 구(1km 안에 거의 없음)는 그 항목을 빼고 나머지 비중으로 계산한다.
 -- 안전 레이어가 전부 비어 있으면 점수를 매기지 않고 NULL로 둔다(SAFE는 COALESCE(safety_cost, cost)로 폴백).
-DROP TABLE IF EXISTS climate_work.crime5186;
-CREATE TABLE climate_work.crime5186 AS SELECT grade, ST_Transform(geom, 5186) AS geom FROM crime_zone WHERE geom IS NOT NULL;
-CREATE INDEX ON climate_work.crime5186 USING GIST (geom);
-DROP TABLE IF EXISTS climate_work.cctv5186;
-CREATE TABLE climate_work.cctv5186 AS SELECT ST_Transform(geom, 5186) AS geom FROM cctv WHERE geom IS NOT NULL;
-CREATE INDEX ON climate_work.cctv5186 USING GIST (geom);
-DROP TABLE IF EXISTS climate_work.light5186;
-CREATE TABLE climate_work.light5186 AS SELECT ST_Transform(geom, 5186) AS geom FROM security_light WHERE geom IS NOT NULL;
-CREATE INDEX ON climate_work.light5186 USING GIST (geom);
-ANALYZE climate_work.crime5186; ANALYZE climate_work.cctv5186; ANALYZE climate_work.light5186;
-
 UPDATE ways SET safety_score = NULL, safety_cost = NULL;
 
 \set has_safety_data 'false'
-SELECT (EXISTS (SELECT 1 FROM climate_work.crime5186) OR EXISTS (SELECT 1 FROM climate_work.cctv5186)
-        OR EXISTS (SELECT 1 FROM climate_work.light5186)) AS has_safety_data \gset
+SELECT (EXISTS (SELECT 1 FROM crime_zone) OR EXISTS (SELECT 1 FROM cctv)
+        OR EXISTS (SELECT 1 FROM security_light) OR EXISTS (SELECT 1 FROM safety_bell)) AS has_safety_data \gset
 
 \if :has_safety_data
-WITH mid AS (
-    SELECT gid, ST_LineInterpolatePoint(geom, 0.5) AS p FROM climate_work.edge5186
-),
-f AS (
-    SELECT m.gid,
-           (SELECT MAX(c.grade) FROM climate_work.crime5186 c WHERE ST_DWithin(c.geom, m.p, 150)) AS crime_grade,
-           (SELECT MIN(ST_Distance(c.geom, m.p)) FROM climate_work.cctv5186 c WHERE ST_DWithin(c.geom, m.p, 150)) AS cctv_near,
-           (SELECT COUNT(*) FROM climate_work.cctv5186 c WHERE ST_DWithin(c.geom, m.p, 150)) AS cctv_n,
-           (SELECT MIN(ST_Distance(l.geom, m.p)) FROM climate_work.light5186 l WHERE ST_DWithin(l.geom, m.p, 100)) AS light_near,
-           (SELECT COUNT(*) FROM climate_work.light5186 l WHERE ST_DWithin(l.geom, m.p, 100)) AS light_n
-    FROM mid m
-),
-s AS (
-    SELECT gid, ROUND(GREATEST(0, LEAST(100,
-               70.0
-             - COALESCE(crime_grade, 0) / 10.0 * 35.0
-             + COALESCE(GREATEST(0, LEAST(1, (150.0 - cctv_near) / 150.0)), 0) * 15.0
-             + LEAST(1.0, cctv_n / 6.0) * 10.0
-             + COALESCE(GREATEST(0, LEAST(1, (100.0 - light_near) / 100.0)), 0) * 10.0
-             + LEAST(1.0, light_n / 8.0) * 10.0
-           )))::DOUBLE PRECISION AS score
-    FROM f
-)
-UPDATE ways w
-SET safety_score = s.score,
-    safety_cost  = w.cost * (1.0 + (100.0 - s.score) / 100.0 * 2.0)
-FROM s
-WHERE w.gid = s.gid;
+\ir ../safety-score/01-features.sql
+\ir ../safety-score/02-score.sql
 \else
-\echo '안전 레이어(crime_zone/cctv/security_light)가 비어 있어 safety_score/safety_cost를 NULL로 둔다'
+\echo '안전 레이어(crime_zone/cctv/security_light/safety_bell)가 비어 있어 safety_score/safety_cost를 NULL로 둔다'
 \endif
 
 -- pgRouting이 깨지지 않도록 NULL·0 이하 비용이 하나라도 있으면 전체를 되돌린다.
