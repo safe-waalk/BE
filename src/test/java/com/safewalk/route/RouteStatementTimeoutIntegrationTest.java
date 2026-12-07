@@ -80,8 +80,8 @@ class RouteStatementTimeoutIntegrationTest {
         RouteService impatient = new RouteService(namedJdbcTemplate, transactionManager, Duration.ofMillis(1),
                 Clock.systemUTC());
 
-        // 전역 처리기(GlobalExceptionHandler)가 503 QUERY_TIMEOUT으로 바꾸는 예외 그대로 올라와야 한다
-        assertThatThrownBy(() -> impatient.findRoute(37.5665, 126.9780, 37.5110, 127.0590, "SAFE"))
+        // 서울시청 → 한성대입구(CI 픽스처 범위 안). 전역 처리기(GlobalExceptionHandler)가 503 QUERY_TIMEOUT으로 바꾸는 예외 그대로 올라와야 한다
+        assertThatThrownBy(() -> impatient.findRoute(37.5665, 126.9780, 37.5884, 127.0062, "SAFE"))
                 .satisfies(e -> assertThat(isQueryCanceled(e)).as("QueryTimeoutException 또는 SQLState 57014").isTrue());
         // 시간 초과 뒤에도 다른 쿼리는 전역 설정으로 정상 동작
         assertThat(jdbcTemplate.queryForObject("SELECT 1", Integer.class)).isEqualTo(1);

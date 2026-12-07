@@ -1,6 +1,8 @@
 package com.safewalk.route;
 
 import com.safewalk.LocalDbIntegrationTest;
+import com.safewalk.config.ApiException;
+import com.safewalk.config.ErrorCode;
 import com.safewalk.route.dto.Coordinate;
 import com.safewalk.route.dto.RefugePoint;
 import com.safewalk.route.dto.RouteResponse;
@@ -180,9 +182,16 @@ class RouteServiceClimateIntegrationTest {
         int checked = 0;
         int refugesFound = 0;
         for (Map<String, Object> row : rows) {
-            RouteResponse route = routeService.findRoute(
-                    ((Number) row.get("start_lat")).doubleValue(), ((Number) row.get("start_lng")).doubleValue(),
-                    ((Number) row.get("end_lat")).doubleValue(), ((Number) row.get("end_lng")).doubleValue(), "RAIN");
+            RouteResponse route;
+            try {
+                route = routeService.findRoute(
+                        ((Number) row.get("start_lat")).doubleValue(), ((Number) row.get("start_lng")).doubleValue(),
+                        ((Number) row.get("end_lat")).doubleValue(), ((Number) row.get("end_lng")).doubleValue(), "RAIN");
+            } catch (ApiException e) {
+                // CI 픽스처는 도심 일부만 담아 범위 가장자리 쌍은 길이 이어지지 않을 수 있다. 이 테스트는 대피 지점만 본다
+                assertThat(e.getCode()).isEqualTo(ErrorCode.ROUTE_NOT_FOUND);
+                continue;
+            }
             if (route.exposure().floodZoneMeters() == 0) {
                 assertThat(route.refuge()).isNull(); // 출발·도착이 마른 땅이고 경로도 침수 구간을 피하면 대피 지점 없음
                 continue;
