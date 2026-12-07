@@ -4,6 +4,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Configuration;
 
 import java.time.Clock;
+import java.util.Set;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -21,7 +22,8 @@ public class WebConfig implements WebMvcConfigurer {
     }
 
     /**
-     * 비용이 큰 경로 탐색과 쓰기(신고)만 IP별로 제한한다. 지도 레이어 조회는 화면 이동마다 불리므로 넉넉히 둔다.
+     * 비용이 큰 경로 탐색과 쓰기(신고 등록)만 IP별로 빡빡하게 제한한다.
+     * 지도 조회(안전·기후 레이어, 공개 신고 목록 GET)는 화면 이동마다 불리므로 넉넉한 한도 하나를 같이 쓴다.
      */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
@@ -31,10 +33,12 @@ public class WebConfig implements WebMvcConfigurer {
         Clock clock = Clock.systemUTC();
         registry.addInterceptor(new RateLimitInterceptor("경로 탐색", rateLimit.routePerMinute(), 60_000, clock))
                 .addPathPatterns("/api/route");
-        registry.addInterceptor(new RateLimitInterceptor("신고", rateLimit.reportPerMinute(), 60_000, clock))
+        registry.addInterceptor(new RateLimitInterceptor("신고", rateLimit.reportPerMinute(), 60_000, clock,
+                        Set.of("POST")))
                 .addPathPatterns("/api/reports");
-        registry.addInterceptor(new RateLimitInterceptor("지도 조회", rateLimit.mapPerMinute(), 60_000, clock))
-                .addPathPatterns("/api/safety/**", "/api/climate/**", "/api/health/**");
+        registry.addInterceptor(new RateLimitInterceptor("지도 조회", rateLimit.mapPerMinute(), 60_000, clock,
+                        Set.of("GET", "HEAD")))
+                .addPathPatterns("/api/safety/**", "/api/climate/**", "/api/reports", "/api/health/**");
     }
 
     @Override

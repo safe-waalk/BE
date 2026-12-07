@@ -184,7 +184,7 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 
 | 항목 | 내용 |
 |---|---|
-| 요청 제한 (IP별, 분당) | `/api/route` 60, `/api/reports` 5 (GET·POST 합산), `/api/safety/**`·`/api/climate/**`·`/api/health/**` 300. 초과 시 429 + `Retry-After`. 단일 인스턴스 기준 |
+| 요청 제한 (IP별, 분당) | `/api/route` 60, `POST /api/reports` 5, 지도 조회(`/api/safety/**`·`/api/climate/**`·`GET /api/reports`·`/api/health/**` 합산) 300. 초과 시 429 + `Retry-After`. 단일 인스턴스 기준 |
 | 클라이언트 IP | `server.forward-headers-strategy=native`. Tomcat은 사설·루프백 대역 프록시의 `X-Forwarded-For`만 믿는다 |
 | CORS | 기본 닫힘. `SAFEWALK_CORS_ALLOWED_ORIGINS` 설정 시 `/api/**`에 `GET`·`POST`·`OPTIONS` 허용 |
 | 요청 본문 | 16KB 상한. `Content-Length` 초과 시 413 |
