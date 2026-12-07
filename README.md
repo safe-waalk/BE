@@ -171,6 +171,7 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 | 항목 | 내용 |
 |---|---|
 | 현행 적재 스크립트 | 그래프·기후 비용 `db/climate`, 안전 점수식 `db/safety-score/`(`db/climate/compute_costs.sql`과 단독 배치 `db/compute-safety-cost.sql`이 함께 쓴다). 옛 스크립트는 `db/legacy`, 실행하지 않음 |
+| 지하 구간 분류 | 차도는 OSM `tunnel` 태그가 있을 때만 지하차도(`ROAD`). `layer<0`만 있는 차도(고가·다리 밑)와 건물 통로(`tunnel=building_passage`)는 지하로 보지 않는다. 기존 DB는 `./db/climate/reclassify-underpass.sh`로 재적재 없이 고친다 |
 | 연결 요소 | `db/climate/components.sql`이 `ways_vertices_pgr.component`를 채운다. `load.sh`가 비용 계산 뒤에 실행한다 |
 | 기존 DB 변경 | `db/migrations/*.sql`을 파일 이름의 날짜 순으로 실행한다. 몇 번 실행해도 같은 상태가 된다 |
 | 운영 DB 준비 순서 | `schema.sql` → `db/migrations` → `load.sh`(`components.sql`) → `enable-rls.sql`. 자세히는 [docs/deploy-be.md](docs/deploy-be.md#8-db-준비-순서) |

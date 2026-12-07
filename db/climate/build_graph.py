@@ -145,11 +145,16 @@ def parse_layer(tags):
 
 def classify_underpass(tags):
     # building_passage는 건물 1층을 관통하는 지상 통로라 지하로 보지 않는다(covered로만 처리).
+    # 차도는 tunnel 태그가 있을 때만 지하차도(ROAD)로 본다. tunnel 없이 layer<0만 있는 차도는
+    # 대부분 고가도로·다리 밑을 지나는 지상 도로라서 지하로 보지 않는다(서울 실데이터: 이름 없는 service 등 수십 km).
+    # 보행로는 지하상가·지하보도가 layer<0(+level/indoor)만으로 그려지는 경우가 많아 layer<0도 지하로 본다.
     tunnel = tags.get("tunnel")
-    underground = (tunnel not in (None, "no", "building_passage")) or parse_layer(tags) < 0
-    if not underground:
+    if tunnel == "building_passage":
         return "NONE"
-    return "PEDESTRIAN" if tags.get("highway") in PEDESTRIAN_HIGHWAY else "ROAD"
+    has_tunnel = tunnel not in (None, "no")
+    if tags.get("highway") in PEDESTRIAN_HIGHWAY:
+        return "PEDESTRIAN" if has_tunnel or parse_layer(tags) < 0 else "NONE"
+    return "ROAD" if has_tunnel else "NONE"
 
 
 def is_covered(tags):
