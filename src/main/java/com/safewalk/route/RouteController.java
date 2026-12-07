@@ -13,6 +13,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/route")
 public class RouteController {
 
+    private static final java.util.Set<String> ALERTS = java.util.Set.of("NONE", "HEAT", "RAIN");
+
     private final RouteService routeService;
 
     public RouteController(RouteService routeService) {
@@ -25,7 +27,8 @@ public class RouteController {
             @RequestParam double startLng,
             @RequestParam double endLat,
             @RequestParam double endLng,
-            @RequestParam String mode) {
+            @RequestParam String mode,
+            @RequestParam(defaultValue = "NONE") String alert) {
 
         ServiceArea.require(startLat, startLng);
         ServiceArea.require(endLat, endLng);
@@ -33,6 +36,11 @@ public class RouteController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "mode는 SAFE, SHORTEST, HEAT, RAIN 중 하나여야 합니다");
         }
 
-        return routeService.findRoute(startLat, startLng, endLat, endLng, mode);
+        if (!ALERTS.contains(alert)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "alert는 NONE, HEAT, RAIN 중 하나여야 합니다");
+        }
+
+        // 호우 경보 중이면 안전 경로도 침수 흔적 구역을 피한다
+        return routeService.findRoute(startLat, startLng, endLat, endLng, mode, "RAIN".equals(alert));
     }
 }

@@ -41,6 +41,17 @@ class NightRoutingTest {
     }
 
     @Test
+    void safeAvoidsFloodZonesOnlyDuringRainAlert() {
+        assertThat(RouteMode.SAFE.edgesSql(ENV, false, true)).contains("CASE WHEN in_flood_zone THEN 8 ELSE 1 END");
+        assertThat(RouteMode.SAFE.edgesSql(ENV, false, false)).doesNotContain("in_flood_zone");
+        // 밤 + 호우 경보면 두 배수가 모두 붙는다
+        assertThat(RouteMode.SAFE.edgesSql(ENV, true, true)).contains("underpass IN").contains("in_flood_zone");
+        for (RouteMode mode : new RouteMode[]{RouteMode.SHORTEST, RouteMode.HEAT, RouteMode.RAIN}) {
+            assertThat(mode.edgesSql(ENV, false, true)).isEqualTo(mode.edgesSql(ENV, false, false));
+        }
+    }
+
+    @Test
     void otherModesIgnoreNight() {
         for (RouteMode mode : new RouteMode[]{RouteMode.SHORTEST, RouteMode.RAIN}) {
             assertThat(mode.edgesSql(ENV, true)).isEqualTo(mode.edgesSql(ENV, false));

@@ -76,6 +76,16 @@ public class RouteService {
             double startLat, double startLng,
             double endLat, double endLng,
             String mode) {
+        return findRoute(startLat, startLng, endLat, endLng, mode, false);
+    }
+
+    /**
+     * @param rainAlert 호우 경보 중이면 true. 안전(SAFE) 경로도 침수 흔적 구역을 피한다
+     */
+    public RouteResponse findRoute(
+            double startLat, double startLng,
+            double endLat, double endLng,
+            String mode, boolean rainAlert) {
 
         double straightM = SearchEnvelope.distanceMeters(startLat, startLng, endLat, endLng);
         if (straightM > MAX_ROUTE_DISTANCE_M) {
@@ -92,11 +102,11 @@ public class RouteService {
         // mode는 컨트롤러에서 이미 RouteMode 값으로 검증됨
         RouteMode routeMode = RouteMode.valueOf(mode);
 
-        List<RouteEdge> edges = findRouteEdges(routeMode, sourceId, targetId, SearchEnvelope.around(
+        List<RouteEdge> edges = findRouteEdges(routeMode, rainAlert, sourceId, targetId, SearchEnvelope.around(
                 startLat, startLng, endLat, endLng,
                 Math.min(FIRST_MARGIN_MAX_M, Math.max(FIRST_MARGIN_MIN_M, straightM * FIRST_MARGIN_RATIO))));
         if (edges.isEmpty()) {
-            edges = findRouteEdges(routeMode, sourceId, targetId, SearchEnvelope.around(
+            edges = findRouteEdges(routeMode, rainAlert, sourceId, targetId, SearchEnvelope.around(
                     startLat, startLng, endLat, endLng,
                     Math.min(SECOND_MARGIN_MAX_M, Math.max(SECOND_MARGIN_MIN_M, straightM * SECOND_MARGIN_RATIO))));
         }
@@ -125,7 +135,7 @@ public class RouteService {
      * pgr_dijkstra의 각 행은 (node, 그 node에서 다음 node로 가는 edge)이고 마지막 행의 edge는 -1이다.
      * directed := false라 간선을 target→source로 지날 수 있으므로, node가 source가 아니면 ST_Reverse로 뒤집는다.
      */
-    private List<RouteEdge> findRouteEdges(RouteMode routeMode, long sourceId, long targetId, SearchEnvelope envelope) {
+    private List<RouteEdge> findRouteEdges(RouteMode routeMode, boolean rainAlert, long sourceId, long targetId, SearchEnvelope envelope) {
         String sql = """
                 WITH route AS (
                     SELECT seq, node, edge
@@ -151,7 +161,7 @@ public class RouteService {
                 FROM route_edges e
                 CROSS JOIN LATERAL ST_DumpPoints(e.geom) AS p
                 ORDER BY e.seq, p.path[1]
-                """.formatted(sqlLiteralBody(routeMode.edgesSql(envelope, isNight(LocalTime.now(clock.withZone(SEOUL))))));
+                """.formatted(sqlLiteralBody(routeMode.edgesSql(envelope, isNight(LocalTime.now(clock.withZone(SEOUL))), rainAlert)));
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("source", sourceId)
