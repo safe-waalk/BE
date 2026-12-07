@@ -1,323 +1,239 @@
-# Safe-walk Backend
+# 안심귀갓길 (Safe-walk) BE
 
-지도 기반 안전 보행 서비스의 백엔드. Supabase(PostgreSQL + PostGIS)에 적재된 CCTV/보안등/안심벨/범죄주의구역/사용자 신고 데이터를 기반으로 공간 조회 및 안전점수 API를 제공한다.
+서울 전역 보행 그래프 위에서 안전·폭염·호우 상황에 맞는 도보 경로와 지도 레이어를 내려주는 Spring Boot 백엔드.
+
+## 주요 기능
+
+- **도보 경로**: `SHORTEST` / `SAFE` / `HEAT` / `RAIN` 4가지 모드 (pgRouting `pgr_dijkstra`)
+- **안전 정보**: 좌표 기준 안전 인프라 집계, 안전점수(0~100), 지도 bounds 안 CCTV·보안등·안심벨·범죄주의구역
+- **기후 레이어**: 무더위쉼터, 침수흔적(2010~2025 서울시 침수흔적도)
+- **경보 시나리오**: 폭염·호우 경보 문구와 추천 경로 모드 (기상청 연동 없는 시뮬레이션)
+- **위험 신고**: 신고 등록, 검토 완료 신고 조회
 
 ## 기술 스택
 
-- Java 21, Spring Boot 4.0.7 (`spring-boot-starter-webmvc`, `spring-boot-starter-jdbc`)
-- PostgreSQL + PostGIS (Supabase)
-- `NamedParameterJdbcTemplate` 직접 사용 — ORM(JPA/Hibernate Spatial) 도입 안 함
-- JUnit 5 + AssertJ + Mockito
+| 구분 | 사용 |
+|---|---|
+| 언어·프레임워크 | Java 21, Spring Boot 4.0.x (`webmvc`, `jdbc`, `validation`) |
+| DB 접근 | `NamedParameterJdbcTemplate` 직접 사용 (ORM 없음) |
+| DB | PostgreSQL + PostGIS + pgRouting |
+| 운영 DB | Supabase |
+| 로컬 DB | Docker `pgrouting/pgrouting:17-3.5-3.8` (`docker-compose.local.yml`, `localhost:5433`) |
+| 테스트 | JUnit 5, AssertJ, Mockito |
+| 배포 | Docker (non-root 사용자, 포트 8080) |
 
-## 시작하기
+## 빠른 시작
 
-### 1. 환경변수 설정
+### 필요한 도구
 
-`.env` 파일을 프로젝트 루트에 만들고 다음 값을 채운다 (Supabase 프로젝트 접속 정보):
+- JDK 21, Docker
+- 데이터 적재 시: `psql`, GDAL(`ogr2ogr`/`ogrinfo`), `python3`
 
-```
-SUPABASE_DB_HOST=
-SUPABASE_DB_PORT=
-SUPABASE_DB_NAME=
-SUPABASE_DB_USER=
-SUPABASE_DB_PASSWORD=
-```
+### 환경변수
 
-### 2. 실행
+운영(Supabase) 접속값은 프로젝트 루트의 `.env`에 둔다(`application.properties`가 읽는다). 값은 저장소에 올리지 않는다.
+
+| 변수 | 의미 |
+|---|---|
+| `SUPABASE_DB_HOST` / `_PORT` / `_NAME` / `_USER` / `_PASSWORD` | 운영 DB 접속 정보 |
+| `SUPABASE_DB_SSL_PARAMS` | JDBC SSL 파라미터. 기본 `sslmode=require`, 운영 권장 `verify-full` + `sslrootcert` |
+| `SAFEWALK_CORS_ALLOWED_ORIGINS` | 브라우저 직접 호출을 허용할 FE 출처(콤마 구분). 비우면 CORS 닫힘 |
+| `SAFEWALK_RATE_LIMIT_ROUTE` / `_REPORT` / `_MAP` | IP별 분당 요청 한도 |
+| `SAFEWALK_DB_POOL_SIZE` | 커넥션 풀 크기 (기본 10) |
+| `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` | 공인 대역 프록시 뒤일 때 신뢰할 프록시 대역 |
+| `SPRING_PROFILES_ACTIVE` | `local`이면 로컬 Docker DB 사용 |
+
+`local` 프로필은 `.env` 없이 `docker-compose.local.yml`의 로컬 전용 접속값을 쓴다.
+
+### 로컬 실행 (`local` 프로필)
 
 ```bash
-./gradlew bootRun
+docker compose -f docker-compose.local.yml up -d          # 로컬 DB 컨테이너
+./db/climate/load.sh                                       # 데이터 적재 (아래 "데이터 적재" 참고)
+./gradlew bootRun --args='--spring.profiles.active=local'
 ```
 
-또는 Docker로:
+### 운영 DB로 실행
 
 ```bash
-docker compose up --build
+./gradlew bootRun              # .env 필요
+docker compose up --build      # 또는 Docker로
 ```
 
 기본 포트는 `8080`.
 
-#### 로컬 Docker DB로 실행 (`local` 프로필)
+## 프로젝트 구조
 
-Supabase 대신 로컬 PostGIS + pgRouting 컨테이너(`docker-compose.local.yml`, `localhost:5433`)를 쓴다.
-기후 경로(HEAT/RAIN)와 `/api/climate/*`는 현재 **로컬 DB에만 적재돼 있다**.
-
-```bash
-docker compose -f docker-compose.local.yml up -d   # DB 컨테이너(최초 1회)
-./db/climate/load.sh                                # 보행 그래프 + 기후 데이터 적재 (몇 번 돌려도 같은 결과)
-./gradlew bootRun --args='--spring.profiles.active=local'
+```
+src/main/java/com/safewalk/
+├─ HealthController.java   DB 헬스체크
+├─ config/                 CORS, 요청 제한, 본문 상한, 보안 헤더, 에러 처리, 서비스 지역
+├─ safety/                 안전 인프라 조회 (summary / layers / score)
+├─ route/                  도보 경로 탐색
+├─ climate/                무더위쉼터·침수흔적 레이어, 경보 시뮬레이션
+└─ report/                 위험 신고
+db/
+├─ climate/                보행 그래프 + 기후·안전 비용 적재 스크립트
+├─ cleanup/                안전 레이어 정리 SQL
+├─ security/               Supabase RLS 설정 SQL
+└─ test-fixture/           CI용 데이터 픽스처 생성 스크립트
+docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 ```
 
-적재 데이터·절차·근사 항목은 `db/climate/README.md` 참고. 원천 데이터가 없으면 `./db/climate/fetch-data.sh`로 먼저 받는다.
+패키지 하나에 도메인 하나. 컨트롤러가 입력 검증, 서비스가 SQL을 맡는다.
 
-### 3. 테스트
+## API 요약
 
-```bash
-./gradlew test
-```
-
-일부 테스트(`*IntegrationTest`)는 실제 Supabase DB에 연결한다 — `.env` 설정이 필요하다.
-
-기후 경로 통합 테스트(`RouteServiceClimateIntegrationTest`, `ClimateLayerQueryServiceIntegrationTest`)는
-로컬 적재 DB가 필요해서 `SPRING_PROFILES_ACTIVE=local`일 때만 돈다(그 외에는 skip).
-
-```bash
-SPRING_PROFILES_ACTIVE=local ./gradlew test --tests '*Climate*'
-```
-
-## API
-
-FE를 포함한 외부 소비자를 위한 API 계약은 이 문서를 기준으로 한다 (스펙 원본은 `docs/superpowers/specs/`, 최신 계약은 이 표가 우선).
-
-### 구현 상태 (2026-11-10 기준)
-
-| Method | Endpoint | 설명 | 상태 |
+| Method | Path | 주요 파라미터 | 설명 |
 |---|---|---|---|
-| GET | `/api/safety/summary` | 좌표 기준 반경 내 안전 인프라 집계 | `main` |
-| GET | `/api/safety/layers` | 지도 bounds 안의 개별 좌표 조회 | `main` |
-| GET | `/api/safety/score` | 좌표 기준 안전점수(0~100) | `main` |
-| POST/GET | `/api/reports` | 신고 등록/조회 | `main` |
-| GET | `/api/route` | 도보 경로 탐색 (`SAFE`/`SHORTEST`/`HEAT`/`RAIN`) | `main` (HEAT/RAIN은 이 브랜치) |
-| GET | `/api/climate/shelters` | 지도 bounds 안 무더위쉼터 | 이 브랜치 |
-| GET | `/api/climate/flood-zones` | 지도 bounds와 겹치는 침수흔적 폴리곤 | 이 브랜치 |
-| GET | `/api/climate/alert` | 폭염/호우 경보 문구 (**시뮬레이션**) | 이 브랜치 |
-| GET | `/api/health/db`, `/api/health/db/counts` | 헬스체크 | `main` |
+| GET | `/api/route` | `startLat`, `startLng`, `endLat`, `endLng`, `mode`, `alert`(선택) | 도보 경로 |
+| GET | `/api/safety/summary` | `lat`, `lng` | 반경 내 안전 인프라 집계 |
+| GET | `/api/safety/score` | `lat`, `lng` | 안전점수(0~100) |
+| GET | `/api/safety/layers` | `swLat`, `swLng`, `neLat`, `neLng`, `layers` | bounds 안 안전 인프라 좌표 |
+| GET | `/api/climate/shelters` | `swLat`, `swLng`, `neLat`, `neLng` | bounds 안 무더위쉼터 (최대 500건) |
+| GET | `/api/climate/flood-zones` | `swLat`, `swLng`, `neLat`, `neLng` | bounds와 겹치는 침수흔적 폴리곤 (최대 300건) |
+| GET | `/api/climate/alert` | `scenario` (`NONE`/`HEAT`/`RAIN`) | 경보 문구·추천 모드 (`simulated: true`) |
+| POST | `/api/reports` | 본문: `content`, `lat`, `lng`, `category`, `severity`(선택) | 신고 등록 (201) |
+| GET | `/api/reports` | 없음 | 검토 완료(`APPROVED`) 신고 최근 100건 |
+| GET | `/api/health/db` | 없음 | DB 연결 확인 (`{"status":"ok"}`) |
+| GET | `/api/health/db/counts` | 없음 | 공개 레이어 대략적 행 수 |
 
-### CORS
+### 엔드포인트별 규칙
 
-기본값은 CORS를 열지 않는다(같은 도메인 서빙 또는 Vite dev proxy 전제). FE를 다른 도메인에서 서빙하면
-환경변수 `SAFEWALK_CORS_ALLOWED_ORIGINS`에 허용할 출처를 콤마로 적는다. `/api/**`의 `GET`/`POST`만 열린다.
+**`/api/route`**
+- 출발·도착은 서비스 지역 안, 직선거리 20km 이내. 같은 꼭짓점으로 스냅되면 400
+- 각 좌표는 가장 가까운 꼭짓점으로 스냅. 1000m 넘게 떨어지거나 길이 연결되지 않으면 404
+- 탐색은 출발·도착을 감싼 범위의 간선만 쓴다. 1차 여유 1~2.5km(거리의 25%), 길이 없으면 2~4km(50%)로 한 번 더 찾는다
+- 응답: `coordinates`(실제 형상점), `totalDistanceMeters`, `estimatedSafetyScore`, `exposure`(`shadeRatio`, `floodZoneMeters`, `underpassMeters`, 모든 모드)
+- `shelters`: `HEAT`에서만 경로 150m 이내 쉼터 최대 20개 (다른 모드는 `[]`)
+- `refuge`: `RAIN`에서 출발·도착이 침수흔적 안일 때만. 1000m 안의 침수흔적 밖이고 주변보다 3m 이상 높으며 도보로 이어진 가장 가까운 꼭짓점. 없으면 키 생략
 
-```
-SAFEWALK_CORS_ALLOWED_ORIGINS=https://safewalk.example.com,http://localhost:5173
-```
+**`/api/safety/*`**
+- `summary`, `score`: 좌표는 서비스 지역 안이어야 한다. 반경은 CCTV·범죄주의구역 150m, 보안등·안심벨 100m
+- `score` 산식: `round(clamp(70 - crimePenalty + cctvBonus + lightBonus, 0, 100))`. 상수는 [safety-score 설계](docs/superpowers/specs/2026-07-19-safety-score-design.md)
+- `layers`: `cctv`, `securityLight`, `safetyBell`, `crimeZone` 중 1개 이상(콤마). 요청한 키만 응답. 레이어당 최대 500건(초과분은 표시 없이 잘림)
 
-### 요청 제한과 보안 헤더
+**bounds 조회 공통** (`/api/safety/layers`, `/api/climate/shelters`, `/api/climate/flood-zones`)
+- `sw < ne`, 한 변 5km 이하. 아니면 400
+- 침수흔적은 `polygons[폴리곤][링][점] = {lat, lng}` (링 0이 외곽선, 나머지는 구멍). bounds로 자르고 약 2m 허용오차로 단순화
 
-- IP별 분당 요청 한도(단일 인스턴스 기준): `/api/route` 60회(FE가 경로 한 번에 선택 모드 + 최단 비교로 2회 부름), `POST/GET /api/reports` 5회, `/api/safety/**`·`/api/climate/**` 300회.
-  넘으면 `429`와 `Retry-After` 헤더. 환경변수 `SAFEWALK_RATE_LIMIT_ROUTE`/`_REPORT`/`_MAP`으로 조정한다.
-  리버스 프록시 뒤라면 `server.forward-headers-strategy=native`를 켜야 실제 클라이언트 IP로 센다.
-- 모든 응답에 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
-  `Content-Security-Policy: default-src 'none'`, `Cache-Control: no-store`.
-- `GET /api/reports`는 검토가 끝난(`APPROVED`) 신고만 최근 100건 보여 준다. 신고 본문은 500자까지.
-- `/api/health/db`는 `{"status":"ok"}`만, `/api/health/db/counts`는 공개 레이어의 대략적 행 수(통계값)만 내보낸다.
-- 컨테이너는 root가 아닌 사용자로 실행한다(Dockerfile).
-- 좌표는 유한값이어야 하고(NaN·Infinity 거절), 경로·지점 점수·신고는 서비스 지역(서울 위도 37.40~37.72, 경도 126.73~127.27) 안이어야 한다(400).
-- 신고: 좌표·카테고리 필수, 본문은 앞뒤 공백·제어문자 제거 후 1~500자. 공개 목록 좌표는 소수 4자리(약 10m)로 반올림.
-- 요청 본문은 16KB까지(넘으면 413). DB 쿼리는 8초 상한, 커넥션 풀 10개(`SAFEWALK_DB_POOL_SIZE`).
-- DB 연결은 기본 `sslmode=require`. 운영에서는 `SUPABASE_DB_SSL_PARAMS=sslmode=verify-full&sslrootcert=...`로 인증서까지 검증한다.
-- 프록시 뒤에서는 `server.forward-headers-strategy=native`로 X-Forwarded-For를 반영한다. Tomcat은 사설·루프백 대역 프록시만 믿으므로,
-  배포 플랫폼 프록시가 공인 대역이면 `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES`에 그 대역을 넣는다.
-- Supabase를 쓰면 `db/security/enable-rls.sql`로 public 테이블의 RLS를 켜서 Data API(anon 키) 접근을 막는다.
-- `/api/route`는 출발·도착 직선거리 20km 이내만 받고(400), 출발·도착이 같은 꼭짓점이면 400을 돌려준다.
-  탐색은 출발·도착을 감싼 범위(여유 max(1km, 거리의 50%))의 간선으로만 하고, 길이 없으면 범위를 넓혀 한 번 더 찾는다.
-- `HEAT`는 야간(서울 20시~6시)에 보행자 지하보도 비용을 10배로 올려 피한다. 낮에는 지붕 있는 지하보도를 그늘로 쓴다. 지하차도(차도)는 시간과 상관없이 피한다.
-- `SAFE`도 야간에는 보행자 지하보도와 지하차도 옆 보도 비용을 10배로 올려 피한다(밤 귀갓길의 인적 드문 지하 구간 회피). 낮에는 안전 점수만 본다.
-- `alert`(선택, `NONE`|`HEAT`|`RAIN`, 기본 `NONE`): 지금 경보 상황. `RAIN`이면 `SAFE`도 침수 흔적 구역 비용을 8배(호우 경로와 같은 배수)로 올려 피한다.
+**`/api/reports`**
+- `content`: 앞뒤 공백·제어문자 제거 후 1~500자. `lat`/`lng` 필수, 서비스 지역 안
+- `category` 필수: `LIGHTING`, `CCTV`, `SUSPICIOUS_AREA`, `ROAD_ENVIRONMENT`, `CRIME_RISK`, `NOISE_GROUP`, `WOMEN_SAFETY`, `FALSE_REPORT`, `PRIVACY_RISK`, `ETC`
+- `severity` 선택: `HIGH`, `MEDIUM`, `LOW`
+- 저장 시 `status`는 항상 `PENDING`. 공개 목록 좌표는 소수 4자리(약 10m)로 반올림
 
-### 에러 응답 공통
+**`/api/climate/alert`**
+- DB를 읽지 않는다. 대소문자가 다르거나 없는 값은 400
+- `recommendedMode`: `NONE` → `SHORTEST`, `HEAT` → `HEAT`, `RAIN` → `RAIN`
 
-모든 에러는 RFC 9457 Problem Details(`application/problem+json`) 한 가지 형식이다.
+## 경로 모드와 규칙
+
+| mode | 사용하는 비용 | 성격 |
+|---|---|---|
+| `SHORTEST` | `cost` | 최단 거리 |
+| `SAFE` | `COALESCE(safety_cost, cost)` | 안전점수 반영. 안전 비용이 없으면 최단과 같다 |
+| `HEAT` | `heat_cost` | 그늘·무더위쉼터 선호, 지하차도 회피 |
+| `RAIN` | `rain_cost` | 침수흔적·지하 구간 회피 |
+
+`mode`는 대소문자를 구분하며 그 외 값은 400. 비용 공식은 [db/climate/README.md](db/climate/README.md#비용-공식) 참고.
+
+**상황별 추가 규칙**
+
+| 조건 | 적용 모드 | 동작 |
+|---|---|---|
+| 야간 (서울 20시~06시) | `HEAT` | 보행자 지하보도 비용 x10 (낮에는 지붕 있는 그늘로 활용) |
+| 야간 (서울 20시~06시) | `SAFE` | 보행자 지하보도·지하차도 옆 보도 비용 x10 |
+| `alert=RAIN` | `SAFE` | 침수흔적 구간 비용 x8 (`rain_cost`와 같은 배수) |
+| `alert` 미지정 | 전체 | 기본값 `NONE`. 허용값 `NONE` / `HEAT` / `RAIN` |
+
+지하차도(차도)는 `heat_cost`·`rain_cost`에 이미 큰 배수가 붙어 시간과 상관없이 피한다.
+
+**서비스 지역**: 위도 37.40~37.72, 경도 126.73~127.27 (서울 + 여유). NaN·Infinity는 거절. 적재 bbox(37.42~37.70, 126.76~127.18)보다 조금 넓다.
+
+## 데이터 적재
+
+로컬 DB에 서울 전역 보행 그래프, 기후 레이어, 안전 비용을 적재한다. 상세 절차·근사 항목·출처는 [db/climate/README.md](db/climate/README.md).
+
+1. 로컬 DB 실행: `docker compose -f docker-compose.local.yml up -d`
+2. 원천 데이터 받기 (없을 때만): `./db/climate/fetch-data.sh` (OSM, SRTM, 무더위쉼터, 침수흔적도)
+3. 안전 레이어 복사: `./db/climate/import-safety-from-supabase.sh` (Supabase → 로컬, `.env` 필요)
+4. 그래프·기후·비용 적재 + 검증: `./db/climate/load.sh` (몇 번 돌려도 같은 결과)
+
+적재 범위는 `db/climate/bbox.env` 한 곳에서 바꾼다.
+
+**운영(Supabase) 관련 스크립트**
+
+| 파일 | 용도 |
+|---|---|
+| `db/cleanup/trim-safety-layers-to-service-area.sql` | 안전 레이어에서 서비스 지역 밖·좌표 없는 행 삭제. 실행 전 `pg_dump` 백업 필수 |
+| `db/security/enable-rls.sql` | public 테이블 RLS 활성화로 Data API(anon 키) 접근 차단. BE에는 영향 없음 |
+| `db/schema.sql`, `db/pgrouting-extension.sql`, `db/download-seoul-osm.sh`, `db/load-osm-walk-network.sh`, `db/verify-walk-network.sql` | Supabase 안전 레이어 스키마와 OSM 보행망 재적재(osm2pgrouting) |
+
+## 보안·운영 설정
+
+| 항목 | 내용 |
+|---|---|
+| 요청 제한 (IP별, 분당) | `/api/route` 60, `/api/reports` 5 (GET·POST 합산), `/api/safety/**`·`/api/climate/**`·`/api/health/**` 300. 초과 시 429 + `Retry-After`. 단일 인스턴스 기준 |
+| 클라이언트 IP | `server.forward-headers-strategy=native`. Tomcat은 사설·루프백 대역 프록시의 `X-Forwarded-For`만 믿는다 |
+| CORS | 기본 닫힘. `SAFEWALK_CORS_ALLOWED_ORIGINS` 설정 시 `/api/**`에 `GET`·`POST`·`OPTIONS` 허용 |
+| 요청 본문 | 16KB 상한. `Content-Length` 초과 시 413 |
+| 보안 헤더 | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Cache-Control: no-store` |
+| DB 연결 | 기본 `sslmode=require`. 쿼리 8초 상한, 커넥션 풀 10 |
+| DB 권한 | Supabase public 테이블에 RLS 적용 (`db/security/enable-rls.sql`) |
+| 컨테이너 | non-root 사용자로 실행 |
+
+**에러 응답**: 모든 에러는 RFC 9457 Problem Details(`application/problem+json`) 형식이다.
 
 ```json
 {"type": "about:blank", "title": "Bad Request", "status": 400,
  "detail": "scenario는 NONE, HEAT, RAIN 중 하나여야 합니다", "instance": "/api/climate/alert"}
 ```
 
-- 400/404: `detail`에 사유가 담긴다(필수 파라미터 누락·타입 불일치·잘못된 JSON 본문 포함)
-- 503: DB 접근 실패. 내부 정보(호스트, SQL)는 응답에 싣지 않고 로그에만 남긴다
-- 500: 그 밖의 예외. 마찬가지로 내부 정보는 응답에 싣지 않는다
+| 상태 | 의미 |
+|---|---|
+| 400 / 404 | `detail`에 사유 (파라미터 누락·타입 불일치·잘못된 JSON 포함) |
+| 429 | 요청 제한 초과 |
+| 503 | DB 접근 실패. 호스트·SQL 등 내부 정보는 로그에만 남긴다 |
+| 500 | 그 밖의 예외. 내부 정보는 응답에 싣지 않는다 |
 
----
+## 테스트·CI
 
-### `GET /api/safety/summary?lat={}&lng={}`
+| 종류 | 실행 | DB |
+|---|---|---|
+| 단위 테스트 | `./gradlew test` | 필요 없음 |
+| DB 통합 테스트 | `SPRING_PROFILES_ACTIVE=local ./gradlew test` | 로컬 Docker DB (적재 완료 상태) |
 
-좌표 1개 기준 타입별 고정 반경 내 집계.
-
-- `lat`(-90~90), `lng`(-180~180) 필수, 범위 밖/누락 시 400
-- 반경 고정: cctv/crimeZone 150m, securityLight/safetyBell 100m
-
-```json
-{
-  "cctv":          { "count": 12, "nearestDistance": 45.2 },
-  "securityLight": { "count": 8,  "nearestDistance": 20.1 },
-  "safetyBell":    { "count": 1,  "nearestDistance": 180.4 },
-  "crimeZone":     { "count": 2,  "nearestDistance": 60.0, "maxGrade": 7 }
-}
-```
-
-`nearestDistance`는 미터, 반경 내 데이터 없으면 `null` (count는 0).
-
-### `GET /api/safety/layers?swLat={}&swLng={}&neLat={}&neLng={}&layers={csv}`
-
-지도 bounds(남서/북동) 안의 안전 인프라 개별 좌표를 레이어별로 반환.
-
-- `swLat/swLng`/`neLat/neLng` 필수 — 카카오맵 `bounds.getSouthWest()`/`getNorthEast()`와 1:1로 대응
-- `layers`: `cctv`, `securityLight`, `safetyBell`, `crimeZone` 중 1개 이상 콤마 구분. 누락/빈 값/오타 → 400
-- **레이어당 최대 500건** — 초과분은 잘리며 응답에 표시 없음 (클라이언트가 줌인 유도로 대응)
-- **bounds 한 변이 5km 초과 시 400** — 위도 1도 ≈ 111,320m, 경도는 평균 위도 코사인 보정
-- 응답은 **요청한 레이어 키만 포함** (요청 안 한 레이어는 키 자체가 없음)
-
-```json
-{
-  "cctv":      [{ "id": 1, "lat": 37.5665, "lng": 126.978, "address": "...", "cameraCount": 2 }],
-  "crimeZone": [{ "id": 3, "lat": 37.555,  "lng": 126.97,  "grade": 7 }]
-}
-```
-
-`crimeZone.grade`는 0~10.
-
-### `GET /api/safety/score?lat={}&lng={}`
-
-좌표 기준 안전점수. 기존 `summary` 데이터를 재사용해 계산하며 새 DB 쿼리는 추가하지 않는다.
-
-- `lat`/`lng` 필수, 범위 밖/누락 시 400
-- 산식: `score = round(clamp(70 - crimePenalty + cctvBonus + lightBonus, 0, 100))` — 상세 상수는 `docs/superpowers/specs/2026-07-19-safety-score-design.md` 참고
-- `report_penalty`/`night_time_penalty`는 아직 반영 안 함 (신고 채택 플로우·시간대 유의미성 부재로 제외)
-
-```json
-{"score": 62, "crimePenalty": 17.5, "cctvBonus": 20.0, "lightBonus": 10.0}
-```
-
-`crimePenalty`/`cctvBonus`/`lightBonus`는 반올림하지 않은 소수 (디버깅/투명성 목적).
-
-### `GET /api/route?startLat={}&startLng={}&endLat={}&endLng={}&mode={}`
-
-두 지점 사이 도보 경로(`pgr_dijkstra`, 무방향). 각 좌표는 가장 가까운 그래프 꼭짓점으로 스냅한다.
-
-- `mode`(대소문자 구분): `SAFE` → `COALESCE(safety_cost, cost)`, `SHORTEST` → `cost`, `HEAT` → `heat_cost`, `RAIN` → `rain_cost`. 그 외 400
-- 스냅 거리가 1000m를 넘으면(그래프 범위 밖) 404, 두 꼭짓점이 연결되어 있지 않으면 404
-- `coordinates`는 지나가는 간선의 **실제 형상점**을 출발 → 도착 순서로 담는다(이음새 중복 제거)
-- `exposure`는 **모든 모드**에서 채운다 — 같은 구간의 모드끼리 비교하기 위함
-  - `shadeRatio`: 길이 가중 평균 그늘 비율(0~1)
-  - `floodZoneMeters`: **침수흔적 10m 이내**를 지나는 구간 길이
-  - `underpassMeters`: 지하보도·지하차도 구간 길이
-- `shelters`: `HEAT`에서만, 경로 150m 이내 무더위쉼터를 가까운 순으로 최대 20개. 다른 모드는 `[]`
-- `refuge`: `RAIN`에서 출발지나 도착지가 침수흔적 폴리곤 안일 때만. 반경 1000m 안에서 침수흔적 밖이고
-  주변(반경 100m 꼭짓점 평균) 고도보다 3m 이상 높고 출발(도착) 지점과 도보로 연결된 가장 가까운 꼭짓점. 없으면 키 자체가 생략된다
-- 현재 안전 데이터(`safety_cost`)가 로컬 DB에 없어 `SAFE`는 `SHORTEST`와 같은 경로를 내고 `estimatedSafetyScore`는 기본값 70이다
-
-```json
-{
-  "coordinates": [{"lat": 37.5883947, "lng": 127.0061709}],
-  "totalDistanceMeters": 908.1,
-  "estimatedSafetyScore": 70,
-  "exposure": {"shadeRatio": 0.232, "floodZoneMeters": 172.9, "underpassMeters": 0.0},
-  "shelters": [{"id": 1, "name": "...", "lat": 37.58, "lng": 127.00, "distanceFromRouteM": 23.4}],
-  "refuge": {"lat": 37.5783, "lng": 127.0082, "elevationM": 92.23, "distanceM": 35.3}
-}
-```
-
-### `GET /api/climate/shelters?swLat={}&swLng={}&neLat={}&neLng={}`
-
-bounds 안 무더위쉼터. 검증 규칙은 `/api/safety/layers`와 같다(좌표 범위, sw < ne, 한 변 5km 이하). 최대 500건.
-
-```json
-{"shelters": [{"id": 1, "lat": 37.583189, "lng": 127.005093, "name": "동숭경로당", "facilityType": "회원이용시설",
-               "address": "서울특별시 종로구 동숭4나길 17", "openTime": "09:00", "closeTime": "18:00"}]}
-```
-
-### `GET /api/climate/flood-zones?swLat={}&swLng={}&neLat={}&neLng={}`
-
-bounds와 겹치는 침수흔적(2010~2025 서울시 침수흔적도). 검증 규칙은 `shelters`와 같다. 최대 300건.
-
-- `polygons[폴리곤][링][점] = {lat, lng}` — 링 0은 외곽선, 1부터는 구멍. 모든 링은 닫혀 있다(첫 점 == 마지막 점)
-- bounds로 잘라(`ST_Intersection`) 약 2m 허용오차로 단순화(`ST_SimplifyPreserveTopology`)해서 내려준다
-
-```json
-{"floodZones": [{"id": 1, "year": 2010, "polygons": [[[{"lat": 37.58678, "lng": 127.00893}, "..."]]]}]}
-```
-
-### `GET /api/climate/alert?scenario={NONE|HEAT|RAIN}`
-
-경보 문구와 추천 경로 모드. **기상청 특보 API 연동이 없어 시나리오 시뮬레이션이며 응답에 항상 `simulated: true`가 붙는다.**
-DB를 읽지 않는다. 대소문자가 다르거나 없는 값은 400. `recommendedMode`: `NONE`→`SHORTEST`, `HEAT`→`HEAT`, `RAIN`→`RAIN`.
-
-```json
-{"type": "HEAT", "title": "폭염 특보 · 그늘길로 안내해요",
- "message": "폭염 특보가 내려졌어요. 그늘이 많은 길과 무더위쉼터를 지나는 경로로 안내할게요. ...",
- "recommendedMode": "HEAT", "simulated": true}
-```
-
-### `POST` / `GET /api/reports`
-
-```
-POST /api/reports
-{"content": "...", "lat": 37.5665, "lng": 126.9780, "category": "LIGHTING", "severity": "MEDIUM"}
-→ 201, ReportResponse 반환
-
-GET /api/reports
-→ 200, 전체 신고 목록 배열 반환 (bounds 필터 없음)
-```
-
-- `content`, `lat`, `lng` 필수. `category`/`severity`는 선택이며, 값이 있을 때만 화이트리스트 검증
-  - `category`: `LIGHTING`/`CCTV`/`SUSPICIOUS_AREA`/`ROAD_ENVIRONMENT`/`CRIME_RISK`/`NOISE_GROUP`/`WOMEN_SAFETY`/`FALSE_REPORT`/`PRIVACY_RISK`/`ETC`
-  - `severity`: `HIGH`/`MEDIUM`/`LOW`
-- `status`는 서버가 항상 `PENDING`으로 저장, 관리자 검토 기능은 아직 없음
-- `GET`은 bounds 파라미터가 없다 — 전체 목록을 반환 (지도 bounds 조회가 필요해지면 별도 논의)
-
-```json
-{"id": 1, "content": "...", "category": "LIGHTING", "severity": "MEDIUM", "status": "PENDING", "lat": 37.5665, "lng": 126.9780, "createdAt": "2026-07-19T18:50:00"}
-```
-
-### `GET /api/health/db`, `GET /api/health/db/counts`
-
-DB 연결/테이블별 row 수 확인용. 외부 소비자는 BE 연결 확인 용도로만 사용.
-
-## DB 스키마
-
-`db/schema.sql` 참고. 주요 테이블: `crime_zone`, `cctv`, `security_light`, `safety_bell`, `report`. 모든 위치 데이터는 `geom GEOMETRY(Point, 4326)` 컬럼에 저장되며, 반경/bounds 검색을 위해 `GIST` 공간 인덱스가 걸려 있다.
-
-## 도보망(pgRouting) 데이터
-
-> 기후 경로용 로컬 그래프(한성대입구역 일대, `tunnel`/`covered`/그늘/침수/고도 포함)는 아래 Supabase 적재와 별개로
-> `db/climate/load.sh`가 직접 만든다. 상세는 `db/climate/README.md`.
-
-서울 도보 최단경로 계산(`pgr_dijkstra`)을 위한 도로망 그래프(`ways`, `ways_vertices_pgr` 테이블)는 OSM(OpenStreetMap) 데이터를 가공해 Supabase에 적재해뒀다. **이미 공용 Supabase DB에 들어가 있으므로, 조회만 할 거면 아래 재적재 과정은 필요 없다** — `.env`에 같은 Supabase 접속 정보만 있으면 바로 `pgr_dijkstra` 쿼리를 쓸 수 있다.
-
-### 재적재가 필요한 경우 (스키마 변경, 다른 지역 확장 등)
-
-사전 준비: Docker Desktop, `.env`(Supabase 접속 정보).
+- DB 통합 테스트는 태그로 구분되고 `SPRING_PROFILES_ACTIVE`에 `local`이 있을 때만 돈다. 그냥 `./gradlew test`는 운영 DB에 접속하지 않는다
+- 테스트에서는 요청 제한을 끈다 (`src/test/resources/config/application.properties`)
 
 ```bash
-cd BE/db
+./gradlew test                                       # 단위 테스트
 
-# 1. pgRouting 확장 활성화 (최초 1회)
-psql "host=$SUPABASE_DB_HOST port=$SUPABASE_DB_PORT dbname=$SUPABASE_DB_NAME user=$SUPABASE_DB_USER sslmode=require" -f pgrouting-extension.sql
-
-# 2. 전국 OSM → 서울 bbox로 클리핑 (osm-data/seoul.osm.pbf 생성)
-./download-seoul-osm.sh
-
-# 3. PBF → XML 변환 후 Supabase에 적재 (osm-data/, ways/ways_vertices_pgr 테이블)
-./load-osm-walk-network.sh
-
-# 4. 동작 검증 (서울시청 인근 두 지점 최단경로)
-psql "host=$SUPABASE_DB_HOST port=$SUPABASE_DB_PORT dbname=$SUPABASE_DB_NAME user=$SUPABASE_DB_USER sslmode=require" -f verify-walk-network.sql
+docker compose -f docker-compose.local.yml up -d     # 통합 테스트: DB 실행 + 데이터 적재 후
+SPRING_PROFILES_ACTIVE=local ./gradlew test
 ```
 
-- 2, 3단계는 `iboates/osmium`, `iboates/osm2pgrouting` **공개 Docker 이미지**를 그때그때 pull해서 실행한다(`docker run --rm`) — 우리가 별도로 빌드/push하는 이미지는 없다. Docker Desktop만 설치돼 있으면 누구나 동일하게 재현 가능.
-- `osm-data/`(원본·중간 OSM 파일, 수백MB)는 `.gitignore`에 걸려 있어 저장소에는 없다. 2단계 스크립트가 geofabrik에서 다시 받아오므로 별도 공유 불필요(다운로드+클리핑에 다소 시간 소요).
-- 트러블슈팅 이력(Windows Git Bash 경로 변환 이슈, `osm2pgrouting` 청크 사이즈 등)은 `load-osm-walk-network.sh` 내 주석 참고.
+**GitHub Actions** (`.github/workflows/ci.yml`)
 
-## 프로젝트 구성
+1. 단위 테스트 실행
+2. `pgrouting/pgrouting` 서비스 컨테이너(PostGIS + pgRouting) 기동
+3. `db/climate/schema.sql`로 스키마 생성
+4. 서울 도심 일부 데이터 픽스처 `db/test-fixture/central-seoul.dump` 복원
+5. `local` 프로필로 통합 테스트 실행
 
-```
-src/main/java/com/safewalk/
-├─ HealthController.java
-├─ safety/       — 안전 인프라 조회 (summary/layers/score)
-│  └─ dto/
-├─ report/       — 사용자 신고 등록/조회
-│  └─ dto/
-├─ route/        — 도보 경로 탐색 (SAFE/SHORTEST/HEAT/RAIN)
-│  └─ dto/
-└─ climate/      — 무더위쉼터·침수흔적 레이어, 경보 시뮬레이션
-   └─ dto/
-```
+픽스처는 서울 전체를 적재한 로컬 DB에서 `./db/test-fixture/build-fixture.sh`로 만든다 (신고 데이터는 넣지 않음).
 
-패키지 하나당 도메인 하나. 컨트롤러가 검증을, 서비스가 `NamedParameterJdbcTemplate` 쿼리를 담당하는 패턴을 따른다.
+## 배포 메모
 
-## 개발 워크플로우
+배포 전 확인:
 
-이 저장소는 기능 단위로 `docs/superpowers/specs/`(설계 문서)와 `docs/superpowers/plans/`(구현 계획)를 먼저 작성한 뒤 구현하는 방식을 따른다. 새 기능을 시작하기 전에 관련 스펙/계획 문서가 있는지 먼저 확인할 것.
+- [ ] 단위·통합 테스트 통과
+- [ ] 운영 환경에 `SUPABASE_DB_*` 설정, `SUPABASE_DB_SSL_PARAMS`를 `verify-full` + `sslrootcert`로
+- [ ] FE가 다른 도메인이면 `SAFEWALK_CORS_ALLOWED_ORIGINS` 설정
+- [ ] 플랫폼 프록시가 공인 대역이면 `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` 설정 (모든 출처를 믿게 넓히지 않는다)
+- [ ] 여러 인스턴스로 늘리면 요청 제한을 게이트웨이나 공유 저장소 기반으로 옮긴다
+- [ ] Supabase에 `db/security/enable-rls.sql` 적용 여부 확인
+- [ ] 운영 DB에 경로·기후 테이블(`ways`, `ways_vertices_pgr`, `cooling_shelter`, `flood_trace`)과 비용 컬럼이 있는지 `/api/health/db/counts`로 확인
 
-커밋 메시지 규칙은 `CLAUDE.md` 참고.
+설계 배경은 [docs/superpowers/specs](docs/superpowers/specs) (경로: [route-api](docs/superpowers/specs/2026-07-21-route-api-design.md), 기후 경로: [climate-route](docs/superpowers/specs/2026-11-10-climate-route-design.md)), 신고 API 인수인계는 [docs/report-api-onboarding.md](docs/report-api-onboarding.md).
