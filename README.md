@@ -83,14 +83,27 @@ FE를 포함한 외부 소비자를 위한 API 계약은 이 문서를 기준으
 | GET | `/api/climate/alert` | 폭염/호우 경보 문구 (**시뮬레이션**) | 이 브랜치 |
 | GET | `/api/health/db`, `/api/health/db/counts` | 헬스체크 | `main` |
 
-### CORS ⚠️
+### CORS
 
-BE에 CORS 설정이 없다. 로컬 프론트 개발은 Vite dev proxy 등으로 우회한다 (`/api` → `http://localhost:8080`). 배포 시 같은 도메인에서 서빙하거나 CORS 추가가 필요해지면 그때 논의.
+기본값은 CORS를 열지 않는다(같은 도메인 서빙 또는 Vite dev proxy 전제). FE를 다른 도메인에서 서빙하면
+환경변수 `SAFEWALK_CORS_ALLOWED_ORIGINS`에 허용할 출처를 콤마로 적는다. `/api/**`의 `GET`/`POST`만 열린다.
+
+```
+SAFEWALK_CORS_ALLOWED_ORIGINS=https://safewalk.example.com,http://localhost:5173
+```
 
 ### 에러 응답 공통
 
-- 400: `ResponseStatusException` 기반 Spring 기본 포맷 (`{"timestamp","status","error","path",...}`). 별도 에러 코드 체계 없음
-- 500: DB 오류 등 — 별도 핸들링 없이 Spring 기본 응답
+모든 에러는 RFC 9457 Problem Details(`application/problem+json`) 한 가지 형식이다.
+
+```json
+{"type": "about:blank", "title": "Bad Request", "status": 400,
+ "detail": "scenario는 NONE, HEAT, RAIN 중 하나여야 합니다", "instance": "/api/climate/alert"}
+```
+
+- 400/404: `detail`에 사유가 담긴다(필수 파라미터 누락·타입 불일치·잘못된 JSON 본문 포함)
+- 503: DB 접근 실패. 내부 정보(호스트, SQL)는 응답에 싣지 않고 로그에만 남긴다
+- 500: 그 밖의 예외. 마찬가지로 내부 정보는 응답에 싣지 않는다
 
 ---
 
