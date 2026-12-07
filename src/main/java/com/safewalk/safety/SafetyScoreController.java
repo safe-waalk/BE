@@ -21,6 +21,6 @@ public class SafetyScoreController {
     @GetMapping("/api/safety/score")
     public SafetyScoreResponse getScore(@RequestParam double lat, @RequestParam double lng) {
         ServiceArea.require(lat, lng);
-        return safetyScoreCalculator.calculate(safetyQueryService.getSummary(lat, lng));
+        return safetyScoreCalculator.calculate(safetyQueryService.getScoreFeatures(lat, lng));
     }
 }

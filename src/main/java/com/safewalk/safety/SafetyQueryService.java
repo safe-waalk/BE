@@ -2,6 +2,7 @@ package com.safewalk.safety;
 
 import com.safewalk.safety.dto.CrimeZoneSummary;
 import com.safewalk.safety.dto.InfraSummary;
+import com.safewalk.safety.dto.SafetyFeatures;
 import com.safewalk.safety.dto.SafetySummaryResponse;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -66,6 +67,49 @@ public class SafetyQueryService {
                 rs.getInt("cnt"),
                 rs.getObject("nearest") == null ? null : rs.getDouble("nearest"),
                 rs.getObject("max_grade") == null ? null : rs.getInt("max_grade")
+        ));
+    }
+
+    /**
+     * 안전 점수용 원자료. 간선 점수(db/safety-score/01-features.sql)와 같은 반경·상한을 쓴다.
+     * 지점은 길이 50m 간선으로 보아 "100m당 개수 = 개수 × 2"로 맞춘다.
+     */
+    public SafetyFeatures getScoreFeatures(double lat, double lng) {
+        String sql = """
+                WITH p AS (SELECT ST_Transform(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 5179) AS g)
+                SELECT
+                    (SELECT COUNT(*) FROM cctv c, p WHERE ST_DWithin(ST_Transform(c.geom, 5179), p.g, 50)
+                         AND c.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.01)) * 2.0 AS cctv_per_100m,
+                    COALESCE((SELECT ST_Distance(ST_Transform(c.geom, 5179), p.g) FROM cctv c, p
+                         WHERE c.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.01)
+                         ORDER BY ST_Transform(c.geom, 5179) <-> p.g LIMIT 1), 300.0) AS cctv_near_m,
+                    (SELECT COUNT(*) FROM security_light s, p WHERE ST_DWithin(ST_Transform(s.geom, 5179), p.g, 30)
+                         AND s.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.01)) * 2.0 AS light_per_100m,
+                    COALESCE((SELECT ST_Distance(ST_Transform(s.geom, 5179), p.g) FROM security_light s, p
+                         WHERE s.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.01)
+                         ORDER BY ST_Transform(s.geom, 5179) <-> p.g LIMIT 1), 300.0) AS light_near_m,
+                    COALESCE((SELECT ST_Distance(ST_Transform(b.geom, 5179), p.g) FROM safety_bell b, p
+                         WHERE b.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.01)
+                         ORDER BY ST_Transform(b.geom, 5179) <-> p.g LIMIT 1), 300.0) AS bell_near_m,
+                    COALESCE((SELECT MAX(z.grade) FROM crime_zone z, p WHERE ST_DWithin(ST_Transform(z.geom, 5179), p.g, 150)
+                         AND z.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.01)), 0) AS crime_grade,
+                    (SELECT COUNT(*) FROM security_light s, p WHERE ST_DWithin(ST_Transform(s.geom, 5179), p.g, 1000)
+                         AND s.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.015)) AS light_cnt_1km,
+                    (SELECT COUNT(*) FROM safety_bell b, p WHERE ST_DWithin(ST_Transform(b.geom, 5179), p.g, 1000)
+                         AND b.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.015)) AS bell_cnt_1km
+                """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("lat", lat)
+                .addValue("lng", lng);
+        return jdbcTemplate.queryForObject(sql, params, (ResultSet rs, int rowNum) -> new SafetyFeatures(
+                rs.getDouble("cctv_per_100m"),
+                Math.min(300.0, rs.getDouble("cctv_near_m")),
+                rs.getDouble("light_per_100m"),
+                Math.min(300.0, rs.getDouble("light_near_m")),
+                Math.min(300.0, rs.getDouble("bell_near_m")),
+                rs.getDouble("crime_grade"),
+                rs.getInt("light_cnt_1km"),
+                rs.getInt("bell_cnt_1km")
         ));
     }
 }
