@@ -85,11 +85,13 @@ WHERE w.gid = e.gid
   AND EXISTS (SELECT 1 FROM climate_work.shelter5186 s WHERE ST_DWithin(e.geom, s.geom, 50));
 
 -- ── 비용 ─────────────────────────────────────────────────────
--- heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio)) * (near_shelter ? 0.85 : 1.0)
+-- heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio)) * (near_shelter ? 0.85 : 1.0) * (underpass = 'ROAD' ? 30 : 1)
+--   지하차도(ROAD)는 지붕 덕에 그늘 100%로 잡히지만 보행자용 길이 아니라 폭염 경로에서도 피한다
 -- rain_cost = length_m * (in_flood_zone ? 8 : 1) * (underpass <> 'NONE' ? 30 : 1)
 UPDATE ways
 SET heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio))
-                         * CASE WHEN near_shelter THEN 0.85 ELSE 1.0 END,
+                         * CASE WHEN near_shelter THEN 0.85 ELSE 1.0 END
+                         * CASE WHEN underpass = 'ROAD' THEN 30 ELSE 1 END,
     rain_cost = length_m * CASE WHEN in_flood_zone THEN 8 ELSE 1 END
                          * CASE WHEN underpass <> 'NONE' THEN 30 ELSE 1 END;
 

@@ -157,7 +157,7 @@ CP949 CSV에서 `쉼터명칭`→`name`, `시설구분2`→`facility_type`, `도
 ## 비용 공식
 
 ```
-heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio)) * (near_shelter ? 0.85 : 1.0)
+heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio)) * (near_shelter ? 0.85 : 1.0) * (underpass = 'ROAD' ? 30 : 1)
 rain_cost = length_m * (in_flood_zone ? 8 : 1) * (underpass <> 'NONE' ? 30 : 1)
 ```
 
