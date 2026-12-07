@@ -30,7 +30,8 @@ step() { printf '\n==== [%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 # ── 0. 입력 확인 ─────────────────────────────────────────────
 if [ -z "${OSM_DATA:-}" ]; then
   OSM_DATA=osm-data
-  if ! readable "$OSM_DATA/tiles/t00.osm" && readable osm-data/work/input/tiles/t00.osm; then
+  if ! readable "$OSM_DATA/seoul-walk.osm" && ! readable "$OSM_DATA/tiles/t00.osm" \
+     && readable osm-data/work/input/tiles/t00.osm; then
     OSM_DATA=osm-data/work/input
   fi
 fi
@@ -39,7 +40,13 @@ WORK="${WORK:-osm-data/work/climate}"
 step "입력 확인 (OSM_DATA=$OSM_DATA, WORK=$WORK)"
 missing=0
 inputs=("$OSM_DATA/N37E126.hgt.gz" "$OSM_DATA/N37E127.hgt.gz" "$OSM_DATA/raw/shelters_seoul.csv")
-for i in $(seq -w 0 15); do inputs+=("$OSM_DATA/tiles/t$i.osm"); done
+if readable "$OSM_DATA/seoul-walk.osm"; then
+  OSM_INPUT="서울 전체 seoul-walk.osm"
+  tail -c 64 "$OSM_DATA/seoul-walk.osm" | grep -q '</osm>' || { echo "잘린 OSM 파일: $OSM_DATA/seoul-walk.osm" >&2; exit 1; }
+else
+  OSM_INPUT="OSM 타일 16개"
+  for i in $(seq -w 0 15); do inputs+=("$OSM_DATA/tiles/t$i.osm"); done
+fi
 for f in "${inputs[@]}"; do
   if ! readable "$f"; then echo "읽을 수 없음: $f" >&2; missing=1; fi
 done
@@ -50,10 +57,11 @@ done
 [ "${#flood_zips[@]}" -gt 0 ] || { echo "침수흔적도 zip이 없다: $OSM_DATA/raw/flood/*.zip" >&2; missing=1; }
 [ "$missing" -eq 0 ] || { echo "입력 파일을 읽을 수 없어 중단한다." >&2; exit 1; }
 for t in "$OSM_DATA"/tiles/t*.osm; do
+  [ -e "$t" ] || continue
   tail -c 64 "$t" | grep -q '</osm>' || { echo "잘린 OSM 타일: $t" >&2; exit 1; }
 done
 mkdir -p "$WORK/graph" "$WORK/flood"
-echo "OSM 타일 16개, 고도 타일 2개, 무더위쉼터 CSV 1개, 침수흔적도 zip ${#flood_zips[@]}개 확인"
+echo "$OSM_INPUT, 고도 타일 2개, 무더위쉼터 CSV 1개, 침수흔적도 zip ${#flood_zips[@]}개 확인"
 
 # ── 1. 확장/스키마 ───────────────────────────────────────────
 step "확장/스키마 (db/climate/schema.sql)"

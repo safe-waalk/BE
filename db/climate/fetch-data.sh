@@ -1,39 +1,42 @@
 #!/usr/bin/env bash
 # 기후 경로(폭염/호우) 기능용 원천 데이터 내려받기 → BE/osm-data/ (gitignore 대상)
-#   - OSM(도로·건물·가로수·공원): openstreetmap.org map API를 타일로 나눠 요청
+#   - OSM(도로·건물·가로수·공원): Geofabrik 대한민국 추출본을 서울 bbox로 잘라 osmium으로 거른다
 #   - 고도: AWS Terrain Tiles (SRTM 1", 공개 버킷)
 #   - 무더위쉼터: 서울 열린데이터광장 OA-21065 (CSV)
 #   - 침수흔적도: 서울 열린데이터광장 OA-15636 (연도별 SHP zip, 공공누리 1유형)
 # 사용: cd BE && ./db/climate/fetch-data.sh
+# 필요한 것: curl, python3, osmium(없으면 Docker)
 set -euo pipefail
 
-# 한성대입구역~한성대 일대. build_graph.py / load.sh 의 BBOX와 같아야 한다.
-S=37.572; W=126.993; N=37.600; E=127.024
-STEP=0.008
+# 서울시 전체. bbox.env와 같아야 한다.
+# shellcheck source=bbox.env
+source "$(dirname "${BASH_SOURCE[0]}")/bbox.env"
 OUT="osm-data"
-mkdir -p "$OUT/tiles" "$OUT/raw/flood"
+mkdir -p "$OUT/raw/flood"
 
-echo "== OSM 타일"
-python3 - "$S" "$W" "$N" "$E" "$STEP" <<'PY' | while read -r name bbox; do
-import sys
-s, w, n, e, step = map(float, sys.argv[1:])
-i = 0
-lat = s
-while lat < n - 1e-9:
-    lon = w
-    while lon < e - 1e-9:
-        print(f"t{i:02d} {lon:.4f},{lat:.4f},{min(lon+step,e):.4f},{min(lat+step,n):.4f}")
-        i += 1
-        lon += step
-    lat += step
-PY
-  f="$OUT/tiles/$name.osm"
-  if [ -s "$f" ] && grep -q '</osm>' "$f"; then continue; fi
-  curl -sS -m 180 -A "osm-loader/1.0" -o "$f" "https://api.openstreetmap.org/api/0.6/map?bbox=$bbox"
-  grep -q '</osm>' "$f" || { echo "타일 $name 실패" >&2; exit 1; }
-  sleep 1
-done
-ls "$OUT/tiles" | wc -l
+# osmium: 로컬에 있으면 그대로, 없으면 Docker 이미지(db/download-seoul-osm.sh와 같은 것)로 돌린다.
+osmium_run() {
+  if command -v osmium > /dev/null 2>&1; then
+    (cd "$OUT" && osmium "$@")
+  else
+    MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd)/$OUT:/data" -w /data iboates/osmium:latest "$@"
+  fi
+}
+
+echo "== OSM (Geofabrik 대한민국 PBF → 서울 bbox → 보행·그늘 관련 요소만 XML)"
+# 예전에는 OSM API를 0.008도 타일로 나눠 받았지만 서울 전체는 수천 번 요청이라 API 이용 정책에 맞지 않는다.
+[ -s "$OUT/south-korea-latest.osm.pbf" ] || curl -fL -o "$OUT/south-korea-latest.osm.pbf" \
+  https://download.geofabrik.de/asia/south-korea-latest.osm.pbf
+if [ ! -s "$OUT/seoul-walk.osm" ] || [ "$OUT/south-korea-latest.osm.pbf" -nt "$OUT/seoul-walk.osm" ]; then
+  osmium_run extract --bbox="$BBOX_W,$BBOX_S,$BBOX_E,$BBOX_N" --strategy=complete_ways \
+    -o seoul.osm.pbf --overwrite south-korea-latest.osm.pbf
+  # build_graph.py가 쓰는 것만 남긴다: 보행 highway, 건물, 가로수, 수림·공원 (참조 node는 osmium이 같이 남긴다)
+  osmium_run tags-filter seoul.osm.pbf \
+    w/highway nwr/building n/natural=tree w/natural=tree_row \
+    nwr/natural=wood nwr/landuse=forest nwr/leisure=park \
+    -o seoul-walk.osm --overwrite
+fi
+ls -lh "$OUT/seoul-walk.osm"
 
 echo "== 고도 타일"
 for tile in N37E126 N37E127; do

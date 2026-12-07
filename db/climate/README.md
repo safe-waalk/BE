@@ -1,10 +1,14 @@
 # 기후 경로 데이터 (폭염/호우)
 
 폭염·호우 경보를 "이쪽으로 가세요" 보행 경로로 바꾸기 위해 로컬 PostGIS + pgRouting DB에
-보행 그래프와 기후 레이어를 적재하는 스크립트 모음이다. 대상 범위는 한성대입구역~한성대 일대다.
+보행 그래프와 기후 레이어, 안전 비용(SAFE)을 적재하는 스크립트 모음이다. 대상 범위는 **서울시 전체**다.
 
-- 적재 bbox: `S=37.572, W=126.993, N=37.600, E=127.024` (`bbox.env` 하나만 고치면 모든 스크립트에 반영된다.
-  단 `fetch-data.sh`에는 같은 값이 따로 적혀 있다)
+- 적재 bbox: `S=37.42, W=126.76, N=37.70, E=127.18` (`bbox.env` 하나만 고치면 모든 스크립트에 반영된다)
+- OSM은 Geofabrik 대한민국 PBF를 bbox로 잘라 `osmium tags-filter`로 보행·그늘 관련 요소만 남긴 `osm-data/seoul-walk.osm`을 쓴다.
+  `seoul-walk.osm`이 없으면 예전 방식(`tiles/t*.osm`, OSM API 타일)으로 동작한다.
+- SAFE 비용은 이미 Supabase에 적재된 안전 레이어를 `import-safety-from-supabase.sh`로 로컬 DB에 복사한 뒤
+  `compute_costs.sql`이 `/api/safety/score`와 같은 식으로 간선마다 계산한다. 안전 레이어가 비어 있으면 NULL로 둔다.
+- 서울 전역에서도 공간 인덱스를 타도록 침수·쉼터·안전 거리 판정은 EPSG:5186 사본(`climate_work.*5186`)으로 한다.
 - 시연 구간: 한성대입구역(37.5884, 127.0062) → 한성대학교(37.5826, 127.0103)
 
 ## 파일
@@ -28,8 +32,9 @@ Python 스크립트는 표준 라이브러리만 쓴다(psycopg2 없이 `psql`�
 
 ```bash
 cd BE
-./db/climate/fetch-data.sh   # 원천 데이터가 없을 때만
-./db/climate/load.sh         # 로컬 DB(localhost:5433, safewalk/safewalk)에 적재 + 검증 출력
+./db/climate/fetch-data.sh                  # 원천 데이터가 없을 때만 (Geofabrik PBF, SRTM, 쉼터, 침수흔적도)
+./db/climate/import-safety-from-supabase.sh # Supabase 안전 레이어 → 로컬 DB (.env 필요)
+./db/climate/load.sh                        # 로컬 DB(localhost:5433, safewalk/safewalk)에 적재 + 검증 출력
 ```
 
 필요한 것: `psql`, `ogr2ogr`/`ogrinfo`(GDAL), `python3`, 실행 중인 `be-db-1`
