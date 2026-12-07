@@ -110,7 +110,7 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 
 **`/api/safety/*`**
 - `summary`, `score`: 좌표는 서비스 지역 안이어야 한다. 반경은 CCTV·범죄주의구역 150m, 보안등·안심벨 100m
-- `score` 산식: `round(clamp(70 - crimePenalty + cctvBonus + lightBonus, 0, 100))`. 상수는 [safety-score 설계](docs/superpowers/specs/2026-07-19-safety-score-design.md)
+- `score` 산식: 서울 보행 간선 실측 분포 기준 백분위 점수 `40 + 60 × 백분위`, 범죄주의구역 등급당 4% 감점. 응답은 `score = baseScore + cctvBonus + lightBonus + bellBonus - crimePenalty`이고, 보안등·안심벨 자료가 없는 구는 `lightDataAvailable`/`bellDataAvailable`가 `false`이며 그 항목을 빼고 계산한다. 경로의 `estimatedSafetyScore`도 같은 점수의 간선 길이 가중 평균이다. 식과 재계산 방법은 [db/safety-score/README.md](db/safety-score/README.md)
 - `layers`: `cctv`, `securityLight`, `safetyBell`, `crimeZone` 중 1개 이상(콤마). 요청한 키만 응답. 레이어당 최대 500건(초과분은 표시 없이 잘림)
 
 **bounds 조회 공통** (`/api/safety/layers`, `/api/climate/shelters`, `/api/climate/flood-zones`)
