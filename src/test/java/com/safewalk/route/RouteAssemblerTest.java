@@ -103,4 +103,14 @@ class RouteAssemblerTest {
 
         assertThat(RouteAssembler.estimatedSafetyScore(edges)).isEqualTo(71);
     }
+
+    @Test
+    void safetyScoreIsWeightedByEdgeLength() {
+        List<RouteEdge> edges = List.of(
+                edge(300, 0, false, false, 40.0, A, B),
+                edge(10, 0, false, false, 100.0, B, C));
+
+        // 단순 평균이면 70, 길이 가중이면 (40×300 + 100×10) / 310 ≈ 42
+        assertThat(RouteAssembler.estimatedSafetyScore(edges)).isEqualTo(42);
+    }
 }
