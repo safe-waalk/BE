@@ -30,7 +30,7 @@ class RateLimitTest {
     private void postReport(String ip, int expectedStatus) throws Exception {
         mockMvc.perform(post("/api/reports").with(r -> { r.setRemoteAddr(ip); return r; })
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"content\":\"가로등 고장\",\"lat\":37.5,\"lng\":127.0}"))
+                        .content("{\"content\":\"가로등 고장\",\"lat\":37.5,\"lng\":127.0,\"category\":\"LIGHTING\"}"))
                 .andExpect(status().is(expectedStatus));
     }
 
@@ -40,7 +40,7 @@ class RateLimitTest {
         postReport("10.0.0.1", 201);
         mockMvc.perform(post("/api/reports").with(r -> { r.setRemoteAddr("10.0.0.1"); return r; })
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"content\":\"가로등 고장\",\"lat\":37.5,\"lng\":127.0}"))
+                        .content("{\"content\":\"가로등 고장\",\"lat\":37.5,\"lng\":127.0,\"category\":\"LIGHTING\"}"))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists("Retry-After"))
                 .andExpect(jsonPath("$.status").value(429));

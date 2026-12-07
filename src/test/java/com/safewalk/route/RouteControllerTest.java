@@ -42,6 +42,18 @@ class RouteControllerTest {
     }
 
     @Test
+    void nanOrOutsideSeoulReturns400() throws Exception {
+        mockMvc.perform(get("/api/route")
+                        .param("startLat", "NaN").param("startLng", "127.0")
+                        .param("endLat", "37.58").param("endLng", "127.01").param("mode", "SAFE"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/route")
+                        .param("startLat", "35.1").param("startLng", "129.0")
+                        .param("endLat", "37.58").param("endLng", "127.01").param("mode", "SAFE"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void lngOutOfRangeReturns400() throws Exception {
         mockMvc.perform(get("/api/route")
                         .param("startLat", "37.5665")

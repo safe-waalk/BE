@@ -94,7 +94,7 @@ SAFEWALK_CORS_ALLOWED_ORIGINS=https://safewalk.example.com,http://localhost:5173
 
 ### 요청 제한과 보안 헤더
 
-- IP별 분당 요청 한도(단일 인스턴스 기준): `/api/route` 30회, `POST/GET /api/reports` 5회, `/api/safety/**`·`/api/climate/**` 300회.
+- IP별 분당 요청 한도(단일 인스턴스 기준): `/api/route` 60회(FE가 경로 한 번에 선택 모드 + 최단 비교로 2회 부름), `POST/GET /api/reports` 5회, `/api/safety/**`·`/api/climate/**` 300회.
   넘으면 `429`와 `Retry-After` 헤더. 환경변수 `SAFEWALK_RATE_LIMIT_ROUTE`/`_REPORT`/`_MAP`으로 조정한다.
   리버스 프록시 뒤라면 `server.forward-headers-strategy=native`를 켜야 실제 클라이언트 IP로 센다.
 - 모든 응답에 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
@@ -102,6 +102,13 @@ SAFEWALK_CORS_ALLOWED_ORIGINS=https://safewalk.example.com,http://localhost:5173
 - `GET /api/reports`는 검토가 끝난(`APPROVED`) 신고만 최근 100건 보여 준다. 신고 본문은 500자까지.
 - `/api/health/db`는 `{"status":"ok"}`만, `/api/health/db/counts`는 공개 레이어의 대략적 행 수(통계값)만 내보낸다.
 - 컨테이너는 root가 아닌 사용자로 실행한다(Dockerfile).
+- 좌표는 유한값이어야 하고(NaN·Infinity 거절), 경로·지점 점수·신고는 서비스 지역(서울 위도 37.40~37.72, 경도 126.73~127.27) 안이어야 한다(400).
+- 신고: 좌표·카테고리 필수, 본문은 앞뒤 공백·제어문자 제거 후 1~500자. 공개 목록 좌표는 소수 4자리(약 10m)로 반올림.
+- 요청 본문은 16KB까지(넘으면 413). DB 쿼리는 8초 상한, 커넥션 풀 10개(`SAFEWALK_DB_POOL_SIZE`).
+- DB 연결은 기본 `sslmode=require`. 운영에서는 `SUPABASE_DB_SSL_PARAMS=sslmode=verify-full&sslrootcert=...`로 인증서까지 검증한다.
+- 프록시 뒤에서는 `server.forward-headers-strategy=native`로 X-Forwarded-For를 반영한다. Tomcat은 사설·루프백 대역 프록시만 믿으므로,
+  배포 플랫폼 프록시가 공인 대역이면 `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES`에 그 대역을 넣는다.
+- Supabase를 쓰면 `db/security/enable-rls.sql`로 public 테이블의 RLS를 켜서 Data API(anon 키) 접근을 막는다.
 - `/api/route`는 출발·도착 직선거리 20km 이내만 받고(400), 출발·도착이 같은 꼭짓점이면 400을 돌려준다.
   탐색은 출발·도착을 감싼 범위(여유 max(1km, 거리의 50%))의 간선으로만 하고, 길이 없으면 범위를 넓혀 한 번 더 찾는다.
 - `HEAT`는 야간(서울 20시~6시)에 보행자 지하보도 비용을 10배로 올려 피한다. 낮에는 지붕 있는 지하보도를 그늘로 쓴다. 지하차도(차도)는 시간과 상관없이 피한다.

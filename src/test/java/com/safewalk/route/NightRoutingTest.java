@@ -27,6 +27,12 @@ class NightRoutingTest {
     }
 
     @Test
+    void edgesSqlIsEscapedForTheDijkstraStringLiteral() {
+        String body = RouteService.sqlLiteralBody(RouteMode.HEAT.edgesSql(ENV, true));
+        assertThat(body).contains("''PEDESTRIAN''").doesNotContain(" 'PEDESTRIAN'");
+    }
+
+    @Test
     void otherModesIgnoreNight() {
         for (RouteMode mode : new RouteMode[]{RouteMode.SAFE, RouteMode.SHORTEST, RouteMode.RAIN}) {
             assertThat(mode.edgesSql(ENV, true)).isEqualTo(mode.edgesSql(ENV, false));

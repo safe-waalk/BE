@@ -47,6 +47,32 @@ class ReportControllerTest {
     }
 
     @Test
+    void missingCoordinatesReturn400() throws Exception {
+        mockMvc.perform(post("/api/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"가로등\",\"category\":\"LIGHTING\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void outsideSeoulOrMissingCategoryReturns400() throws Exception {
+        mockMvc.perform(post("/api/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"가로등\",\"lat\":35.1,\"lng\":129.0,\"category\":\"LIGHTING\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/reports")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"가로등\",\"lat\":37.5,\"lng\":127.0}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void sanitizeRemovesControlCharsButKeepsNewlines() {
+        org.assertj.core.api.Assertions.assertThat(ReportController.sanitize("  가로등\u0000\u001b 꺼짐\n둘째 줄  "))
+                .isEqualTo("가로등 꺼짐\n둘째 줄");
+    }
+
+    @Test
     void latOutOfRangeReturns400() throws Exception {
         mockMvc.perform(post("/api/reports")
                         .contentType(MediaType.APPLICATION_JSON)

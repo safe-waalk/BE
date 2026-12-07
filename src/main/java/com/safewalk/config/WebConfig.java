@@ -34,7 +34,7 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(new RateLimitInterceptor("신고", rateLimit.reportPerMinute(), 60_000, clock))
                 .addPathPatterns("/api/reports");
         registry.addInterceptor(new RateLimitInterceptor("지도 조회", rateLimit.mapPerMinute(), 60_000, clock))
-                .addPathPatterns("/api/safety/**", "/api/climate/**");
+                .addPathPatterns("/api/safety/**", "/api/climate/**", "/api/health/**");
     }
 
     @Override

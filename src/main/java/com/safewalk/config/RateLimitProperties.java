@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "safewalk.rate-limit")
 public record RateLimitProperties(
         @DefaultValue("true") boolean enabled,
-        @DefaultValue("30") int routePerMinute,
+        @DefaultValue("60") int routePerMinute,
         @DefaultValue("5") int reportPerMinute,
         @DefaultValue("300") int mapPerMinute) {
 }

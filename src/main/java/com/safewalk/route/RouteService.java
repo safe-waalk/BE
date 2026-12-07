@@ -29,9 +29,12 @@ public class RouteService {
     static final double MAX_ROUTE_DISTANCE_M = 20_000.0;
     // 탐색 범위: 출발·도착을 감싼 사각형에 여유를 둔다. 1차에서 길이 없으면 넓혀서 한 번 더 찾는다.
     private static final double FIRST_MARGIN_MIN_M = 1_000.0;
-    private static final double FIRST_MARGIN_RATIO = 0.5;
-    private static final double SECOND_MARGIN_MIN_M = 3_000.0;
-    private static final double SECOND_MARGIN_RATIO = 1.5;
+    private static final double FIRST_MARGIN_RATIO = 0.25;
+    private static final double FIRST_MARGIN_MAX_M = 2_500.0;
+    // 2차 범위는 상한을 둔다. 없으면 먼 요청이 서울 전역 그래프로 pgr_dijkstra를 돌려 DB를 오래 붙잡는다.
+    private static final double SECOND_MARGIN_MIN_M = 2_000.0;
+    private static final double SECOND_MARGIN_RATIO = 0.5;
+    private static final double SECOND_MARGIN_MAX_M = 4_000.0;
 
     private static final double SHELTER_RADIUS_M = 150.0;
     private static final int SHELTER_LIMIT = 20;
@@ -60,6 +63,11 @@ public class RouteService {
         this.clock = clock;
     }
 
+    /** pgr_dijkstra('...')의 문자열 리터럴 안에 넣을 SQL. 안쪽 작은따옴표를 두 번 써서 이스케이프한다 */
+    static String sqlLiteralBody(String sql) {
+        return sql.replace("'", "''");
+    }
+
     static boolean isNight(LocalTime t) {
         return !t.isBefore(NIGHT_START) || t.isBefore(NIGHT_END);
     }
@@ -85,10 +93,12 @@ public class RouteService {
         RouteMode routeMode = RouteMode.valueOf(mode);
 
         List<RouteEdge> edges = findRouteEdges(routeMode, sourceId, targetId, SearchEnvelope.around(
-                startLat, startLng, endLat, endLng, Math.max(FIRST_MARGIN_MIN_M, straightM * FIRST_MARGIN_RATIO)));
+                startLat, startLng, endLat, endLng,
+                Math.min(FIRST_MARGIN_MAX_M, Math.max(FIRST_MARGIN_MIN_M, straightM * FIRST_MARGIN_RATIO))));
         if (edges.isEmpty()) {
             edges = findRouteEdges(routeMode, sourceId, targetId, SearchEnvelope.around(
-                    startLat, startLng, endLat, endLng, Math.max(SECOND_MARGIN_MIN_M, straightM * SECOND_MARGIN_RATIO)));
+                    startLat, startLng, endLat, endLng,
+                    Math.min(SECOND_MARGIN_MAX_M, Math.max(SECOND_MARGIN_MIN_M, straightM * SECOND_MARGIN_RATIO))));
         }
         if (edges.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "두 지점 사이 경로를 찾을 수 없습니다");
@@ -141,7 +151,7 @@ public class RouteService {
                 FROM route_edges e
                 CROSS JOIN LATERAL ST_DumpPoints(e.geom) AS p
                 ORDER BY e.seq, p.path[1]
-                """.formatted(routeMode.edgesSql(envelope, isNight(LocalTime.now(clock.withZone(SEOUL)))));
+                """.formatted(sqlLiteralBody(routeMode.edgesSql(envelope, isNight(LocalTime.now(clock.withZone(SEOUL))))));
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("source", sourceId)

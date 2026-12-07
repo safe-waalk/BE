@@ -2,6 +2,7 @@ package com.safewalk.climate;
 
 import com.safewalk.climate.dto.FloodZoneListResponse;
 import com.safewalk.climate.dto.ShelterListResponse;
+import com.safewalk.config.ServiceArea;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -56,7 +57,7 @@ public class ClimateLayerController {
     }
 
     private void validateCoordinate(double value, double min, double max, String name) {
-        if (value < min || value > max) {
+        if (!ServiceArea.inRange(value, min, max)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, name + " must be between " + min + " and " + max);
         }
     }

@@ -1,6 +1,7 @@
 package com.safewalk.route;
 
 import com.safewalk.route.dto.RouteResponse;
+import com.safewalk.config.ServiceArea;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,12 +27,8 @@ public class RouteController {
             @RequestParam double endLng,
             @RequestParam String mode) {
 
-        if (startLat < -90 || startLat > 90 || endLat < -90 || endLat > 90) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "위도는 -90~90 사이여야 합니다");
-        }
-        if (startLng < -180 || startLng > 180 || endLng < -180 || endLng > 180) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "경도는 -180~180 사이여야 합니다");
-        }
+        ServiceArea.require(startLat, startLng);
+        ServiceArea.require(endLat, endLng);
         if (!RouteMode.isSupported(mode)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "mode는 SAFE, SHORTEST, HEAT, RAIN 중 하나여야 합니다");
         }
