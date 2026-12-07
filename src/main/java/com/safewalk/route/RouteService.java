@@ -56,6 +56,8 @@ public class RouteService {
     private static final int SHELTER_LIMIT = 20;
 
     private static final double REFUGE_SEARCH_RADIUS_M = 1000.0;
+    /** compute_costs.sql의 flood_near_m: 침수 흔적에서 이 거리(EPSG:5186, m) 안이면 침수 이력 구역으로 본다 */
+    static final double FLOOD_NEAR_M = 10.0;
     private static final double REFUGE_BASE_RADIUS_M = 100.0;
     private static final double REFUGE_MIN_RISE_M = 3.0;
     // 연결성은 탐색 반경보다 조금 넓은 범위의 간선으로만 판단한다(서울 전역 연결 요소 계산을 피함).
@@ -183,7 +185,7 @@ public class RouteService {
                 ? findSheltersAlongRoute(coordinates)
                 : List.of();
         RefugePoint refuge = routeMode == RouteMode.RAIN
-                ? findRefuge(startLat, startLng, source.nearestVertex(), endLat, endLng, target.nearestVertex())
+                ? findRefuge(startLat, startLng, source.edgeId(), endLat, endLng, target.edgeId(), edges)
                 : null;
 
         return new RouteResponse(
@@ -347,31 +349,51 @@ public class RouteService {
     }
 
     /**
-     * 출발지가 침수 흔적 구역 안이면 출발지 기준, 아니고 도착지가 구역 안이면 도착지 기준으로 대피 지점을 찾는다.
-     * 둘 다 구역 밖이면 null.
+     * 대피 지점을 찾을 기준 지점:
+     * 1. 출발지가 침수 흔적 구역(FLOOD_NEAR_M 규칙) 안이면 출발지
+     * 2. 아니고 도착지가 구역 안이면 도착지
+     * 3. 둘 다 밖이어도 경로가 침수 이력 구간을 지나면, 경로에서 처음 만나는 침수 구간의 시작점
+     * 해당이 없으면 null.
      */
-    private RefugePoint findRefuge(double startLat, double startLng, long sourceId,
-                                   double endLat, double endLng, long targetId) {
+    private RefugePoint findRefuge(double startLat, double startLng, long startEdgeId,
+                                   double endLat, double endLng, long endEdgeId, List<RouteEdge> edges) {
         if (isInFloodZone(startLat, startLng)) {
-            return findRefugeNear(startLat, startLng, sourceId);
+            return findRefugeNear(startLat, startLng, startEdgeId);
         }
         if (isInFloodZone(endLat, endLng)) {
-            return findRefugeNear(endLat, endLng, targetId);
+            return findRefugeNear(endLat, endLng, endEdgeId);
         }
-        return null;
+        return firstFloodedEdge(edges)
+                .map(edge -> {
+                    Coordinate entry = edge.points().get(0);
+                    return findRefugeNear(entry.lat(), entry.lng(), edge.edgeId());
+                })
+                .orElse(null);
     }
 
+    /** 경로 진행 순서로 처음 나오는 침수 이력 간선(형상점이 있는 것). */
+    static Optional<RouteEdge> firstFloodedEdge(List<RouteEdge> edges) {
+        return edges.stream().filter(e -> e.inFloodZone() && !e.points().isEmpty()).findFirst();
+    }
+
+    /**
+     * 간선의 in_flood_zone과 같은 규칙(compute_costs.sql: EPSG:5186에서 침수 흔적과 flood_near_m=10m 이내).
+     * 먼저 4326 bbox(&&, GIST)로 후보를 줄이고 5186 거리로 판정한다. 서울 위도에서 10m는 0.0001도 안팎이라 여유 있게 0.0003도.
+     */
     private boolean isInFloodZone(double lat, double lng) {
         String sql = """
+                WITH p AS (SELECT ST_SetSRID(ST_MakePoint(:lng, :lat), 4326) AS geom)
                 SELECT EXISTS (
-                    SELECT 1 FROM flood_trace
-                    WHERE ST_Intersects(geom, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326))
+                    SELECT 1 FROM flood_trace f, p
+                    WHERE f.geom && ST_Expand(p.geom, 0.0003)
+                      AND ST_DWithin(ST_Transform(f.geom, 5186), ST_Transform(p.geom, 5186), :nearM)
                 )
                 """;
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("lat", lat)
-                .addValue("lng", lng);
+                .addValue("lng", lng)
+                .addValue("nearM", FLOOD_NEAR_M);
 
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject(sql, params, Boolean.class));
     }
@@ -381,9 +403,9 @@ public class RouteService {
      * (a) 어떤 침수 흔적 폴리곤에도 들지 않고
      * (b) 기준 지점 주변 고도(반경 REFUGE_BASE_RADIUS_M 안 꼭짓점 고도 평균)보다 REFUGE_MIN_RISE_M 이상 높은
      * 가장 가까운 꼭짓점. 없으면 null — 조건에 맞지 않는 점을 대신 내놓지 않는다.
-     * (c) 기준 지점이 스냅된 꼭짓점(baseNodeId)과 같은 연결 컴포넌트여야 한다 — 걸어서 갈 수 없는 점은 내놓지 않는다.
+     * (c) 기준 간선(baseEdgeId — 기준 지점이 놓인 간선)과 같은 연결 컴포넌트여야 한다 — 걸어서 갈 수 없는 점은 내놓지 않는다.
      */
-    private RefugePoint findRefugeNear(double lat, double lng, long baseNodeId) {
+    private RefugePoint findRefugeNear(double lat, double lng, long baseEdgeId) {
         String sql = """
                 WITH cc AS (
                     SELECT node, component
@@ -392,7 +414,7 @@ public class RouteService {
                 ),
                 reachable AS (
                     SELECT node FROM cc
-                    WHERE component = (SELECT component FROM cc WHERE node = :baseNode)
+                    WHERE component = (SELECT component FROM cc WHERE node = (SELECT source FROM ways WHERE gid = :baseEdge))
                 ),
                 p AS (
                     SELECT ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography AS geog
@@ -422,7 +444,7 @@ public class RouteService {
                 .addValue("baseRadius", REFUGE_BASE_RADIUS_M)
                 .addValue("searchRadius", REFUGE_SEARCH_RADIUS_M)
                 .addValue("minRise", REFUGE_MIN_RISE_M)
-                .addValue("baseNode", baseNodeId);
+                .addValue("baseEdge", baseEdgeId);
 
         List<RefugePoint> refuges = jdbcTemplate.query(sql, params, (ResultSet rs, int rowNum) -> new RefugePoint(
                 rs.getDouble("lat"),
@@ -486,11 +508,6 @@ public class RouteService {
                 return targetNode;
             }
             return null;
-        }
-
-        /** 스냅 지점에서 가까운 쪽 끝 꼭짓점(대피 지점 연결성 판단의 기준). */
-        long nearestVertex() {
-            return fraction <= 0.5 ? sourceNode : targetNode;
         }
     }
 

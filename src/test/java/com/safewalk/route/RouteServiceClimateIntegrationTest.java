@@ -154,6 +154,55 @@ class RouteServiceClimateIntegrationTest {
         assumeThat(refugesFound).as("후보 출발지 모두 조건을 만족하는 대피 지점이 없음").isPositive();
     }
 
+    @Test
+    void rainRouteThroughFloodZoneGetsRefugeEvenWhenStartAndEndAreDry() {
+        // 침수 이력 간선의 중점에서 동서로 약 350m 떨어진 두 지점(둘 다 침수 흔적에서 50m 밖)을 잇는다
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                WITH fe AS (
+                    SELECT ST_LineInterpolatePoint(w.the_geom, 0.5) AS m
+                    FROM ways w
+                    WHERE w.in_flood_zone AND w.underpass = 'NONE'
+                      AND w.the_geom && ST_MakeEnvelope(126.96, 37.55, 127.02, 37.598, 4326)
+                    ORDER BY w.gid
+                    LIMIT 300
+                ),
+                c AS (SELECT m, ST_Translate(m, -0.004, 0) AS a, ST_Translate(m, 0.004, 0) AS b FROM fe)
+                SELECT ST_Y(a) AS start_lat, ST_X(a) AS start_lng, ST_Y(b) AS end_lat, ST_X(b) AS end_lng
+                FROM c
+                WHERE NOT EXISTS (SELECT 1 FROM flood_trace f WHERE f.geom && ST_Expand(c.a, 0.001)
+                                  AND ST_DWithin(f.geom::geography, c.a::geography, 50))
+                  AND NOT EXISTS (SELECT 1 FROM flood_trace f WHERE f.geom && ST_Expand(c.b, 0.001)
+                                  AND ST_DWithin(f.geom::geography, c.b::geography, 50))
+                LIMIT 10
+                """);
+        assumeThat(rows).as("침수 이력 간선이 있는 데이터에서만").isNotEmpty();
+
+        int checked = 0;
+        int refugesFound = 0;
+        for (Map<String, Object> row : rows) {
+            RouteResponse route = routeService.findRoute(
+                    ((Number) row.get("start_lat")).doubleValue(), ((Number) row.get("start_lng")).doubleValue(),
+                    ((Number) row.get("end_lat")).doubleValue(), ((Number) row.get("end_lng")).doubleValue(), "RAIN");
+            if (route.exposure().floodZoneMeters() == 0) {
+                assertThat(route.refuge()).isNull(); // 출발·도착이 마른 땅이고 경로도 침수 구간을 피하면 대피 지점 없음
+                continue;
+            }
+            checked++;
+            RefugePoint refuge = route.refuge();
+            if (refuge == null) {
+                continue; // 조건을 만족하는 꼭짓점이 없으면 null이 정상
+            }
+            refugesFound++;
+            assertThat(refuge.distanceM()).isBetween(0.0, 1000.0);
+            Boolean refugeInFloodZone = jdbcTemplate.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM flood_trace WHERE ST_Intersects(geom, ST_SetSRID(ST_MakePoint(?, ?), 4326)))",
+                    Boolean.class, refuge.lng(), refuge.lat());
+            assertThat(refugeInFloodZone).isFalse();
+        }
+        assumeThat(checked).as("침수 구간을 지나는 호우 경로가 하나는 있어야 한다").isPositive();
+        assumeThat(refugesFound).as("조건을 만족하는 대피 지점이 하나는 있어야 한다").isPositive();
+    }
+
     /** 본 연결망 간선 위에서 입력 좌표와 가장 가까운 점(경로가 시작·끝나야 하는 스냅 지점). */
     private Coordinate nearestPointOnNetwork(double lat, double lng) {
         Map<String, Object> row = jdbcTemplate.queryForMap("""

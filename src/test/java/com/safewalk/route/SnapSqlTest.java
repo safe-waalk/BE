@@ -42,12 +42,6 @@ class SnapSqlTest {
     }
 
     @Test
-    void nearestVertexIsTheCloserEndOfTheEdge() {
-        assertThat(snap(1, 0.2, 1L).nearestVertex()).isEqualTo(10);
-        assertThat(snap(1, 0.8, 1L).nearestVertex()).isEqualTo(20);
-    }
-
-    @Test
     void routeSqlInsertsSnapPointsIntoPgrWithPoints() {
         String sql = RouteService.routeEdgesSql("SELECT x FROM ways WHERE highway = 'steps'",
                 snap(111, 0.25, 1L), snap(222, 0.75, 1L));
