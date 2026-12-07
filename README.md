@@ -212,6 +212,7 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 | `PAYLOAD_TOO_LARGE` | 413 | 요청 본문 16KB 초과 (`Content-Length` 기준) |
 | `UNSUPPORTED_MEDIA_TYPE` | 415 | `POST /api/reports`의 `Content-Type`이 JSON이 아님 |
 | `RATE_LIMITED` | 429 | IP별 요청 한도 초과. `Retry-After`(초) 헤더 동봉 |
+| `QUERY_TIMEOUT` | 503 | DB 쿼리가 시간 상한(statement_timeout, SQLState 57014)을 넘겨 중단됨. 잠시 후 다시 시도 |
 | `SERVICE_UNAVAILABLE` | 503 | DB 접근 실패. 호스트·SQL 등 내부 정보는 로그에만 남긴다 |
 | `INTERNAL_ERROR` | 500 | 그 밖의 예외. 내부 정보는 응답에 싣지 않는다 |
 

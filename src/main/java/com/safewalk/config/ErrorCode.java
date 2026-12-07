@@ -29,6 +29,8 @@ public enum ErrorCode {
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE),
     /** IP별 요청 한도 초과 */
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS),
+    /** DB 쿼리가 시간 상한(statement_timeout 등)을 넘겨 중단됨 */
+    QUERY_TIMEOUT(HttpStatus.SERVICE_UNAVAILABLE),
     /** DB 접근 실패 등 일시적으로 처리할 수 없음 */
     SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
     /** 처리되지 않은 서버 오류 */
