@@ -38,13 +38,14 @@ class RouteServiceClimateIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"SHORTEST", "SAFE", "HEAT", "RAIN"})
-    void coordinatesRunFromStartNodeToEndNode(String mode) {
+    void coordinatesRunFromSnappedStartToSnappedEnd(String mode) {
         RouteResponse route = routeService.findRoute(START_LAT, START_LNG, END_LAT, END_LNG, mode);
         List<Coordinate> coordinates = route.coordinates();
 
         assertThat(coordinates).hasSizeGreaterThanOrEqualTo(2);
-        assertThat(coordinates.get(0)).isEqualTo(nearestVertex(START_LAT, START_LNG));
-        assertThat(coordinates.get(coordinates.size() - 1)).isEqualTo(nearestVertex(END_LAT, END_LNG));
+        assertThat(haversineMeters(coordinates.get(0), nearestPointOnNetwork(START_LAT, START_LNG))).isLessThan(0.05);
+        assertThat(haversineMeters(coordinates.get(coordinates.size() - 1), nearestPointOnNetwork(END_LAT, END_LNG)))
+                .isLessThan(0.05);
     }
 
     @ParameterizedTest
@@ -114,7 +115,7 @@ class RouteServiceClimateIntegrationTest {
                 FROM ways w
                 JOIN ways_vertices_pgr s ON s.id = w.source
                 JOIN ways_vertices_pgr t ON t.id = w.target
-                WHERE w.source <> w.target
+                WHERE w.source <> w.target AND w.length_m >= 30
                   AND EXISTS (SELECT 1 FROM flood_trace f WHERE ST_Intersects(f.geom, s.the_geom))
                 ORDER BY w.gid
                 LIMIT 10
@@ -153,11 +154,18 @@ class RouteServiceClimateIntegrationTest {
         assumeThat(refugesFound).as("후보 출발지 모두 조건을 만족하는 대피 지점이 없음").isPositive();
     }
 
-    private Coordinate nearestVertex(double lat, double lng) {
-        Map<String, Object> row = jdbcTemplate.queryForMap(
-                "SELECT ST_Y(the_geom) AS lat, ST_X(the_geom) AS lng FROM ways_vertices_pgr "
-                        + "ORDER BY the_geom <-> ST_SetSRID(ST_MakePoint(?, ?), 4326) LIMIT 1",
-                lng, lat);
+    /** 본 연결망 간선 위에서 입력 좌표와 가장 가까운 점(경로가 시작·끝나야 하는 스냅 지점). */
+    private Coordinate nearestPointOnNetwork(double lat, double lng) {
+        Map<String, Object> row = jdbcTemplate.queryForMap("""
+                WITH p AS (SELECT ST_SetSRID(ST_MakePoint(?, ?), 4326) AS g),
+                main AS (SELECT component FROM ways_vertices_pgr WHERE component IS NOT NULL
+                         GROUP BY component ORDER BY count(*) DESC, component LIMIT 1),
+                e AS (SELECT ST_ClosestPoint(w.the_geom, p.g) AS c FROM ways w
+                      JOIN ways_vertices_pgr v ON v.id = w.source, p
+                      WHERE NOT EXISTS (SELECT 1 FROM main) OR v.component = (SELECT component FROM main)
+                      ORDER BY w.the_geom <-> p.g LIMIT 1)
+                SELECT ST_Y(c) AS lat, ST_X(c) AS lng FROM e
+                """, lng, lat);
         return new Coordinate(((Number) row.get("lat")).doubleValue(), ((Number) row.get("lng")).doubleValue());
     }
 

@@ -27,4 +27,17 @@ class RouteServiceErrorTest {
                 .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo(ErrorCode.TOO_FAR));
         verifyNoInteractions(jdbc, tx);
     }
+
+    @Test
+    void inputsCloserThan20mAreTooCloseWithoutTouchingDb() {
+        NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
+        PlatformTransactionManager tx = mock(PlatformTransactionManager.class);
+        RouteService service = new RouteService(jdbc, tx, Duration.ofSeconds(5));
+
+        // 위도 0.0001도 ≈ 11m
+        assertThatThrownBy(() -> service.findRoute(37.5665, 126.9780, 37.5666, 126.9780, "SAFE"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getCode()).isEqualTo(ErrorCode.TOO_CLOSE));
+        verifyNoInteractions(jdbc, tx);
+    }
 }
