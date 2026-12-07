@@ -37,24 +37,40 @@ public enum RouteMode {
     }
 
     /**
-     * 상황에 따라 비용에 배수를 더 얹는다.
-     * 밤(night)에는 인적이 드문 지하 구간을 피한다.
-     *  - 폭염(HEAT): 낮에는 지붕 있는 지하보도가 좋은 그늘이라 밤에만 보행자 지하보도를 피한다(지하차도는 비용 식에서 이미 피함).
-     *  - 안전(SAFE): 밤 귀갓길이 목적이라 보행자 지하보도와 지하차도 옆 보도를 모두 피한다.
-     * 호우 경보(rainAlert) 중에는 안전(SAFE) 경로도 호우 경로와 같은 배수로 침수 흔적 구역과 지하 구간(지하보도·지하차도)을 피한다.
-     * 지하 구간은 시간대와 관계없이 호우 배수(×30)를 쓰고, 밤 배수(×10)와 겹치면 곱하지 않고 큰 값 하나만 쓴다.
-     * 최단·호우 모드는 상황에 따라 바뀌지 않는다(호우 경로는 침수·지하 구간 회피가 이미 비용 식에 있다).
+     * 상황에 따라 비용에 배수를 더 얹는다. 지하 구간 배수는 CASE 하나로 만들어 여러 규칙이 겹쳐도 큰 값 하나만 쓴다(곱하지 않음).
+     *  - 지하차도(ROAD, 차량 지하차도·터널 옆 보도): 모든 모드·모든 시간에 ×30. 그래프에서 빼지는 않는다(연결성 유지).
+     *    폭염(heat_cost)·호우(rain_cost) 비용 식에는 compute_costs.sql에서 이미 ×30이 들어 있어 여기서 또 곱하지 않는다.
+     *    최단(cost)·안전(safety_cost)에는 들어 있지 않아 여기서 붙인다.
+     *  - 보행자 지하보도(PEDESTRIAN):
+     *    - 폭염(HEAT): 낮에는 지붕 있는 지하보도가 좋은 그늘이라 밤에만 ×10.
+     *    - 안전(SAFE): 밤 ×10, 호우 경보 중에는 시간대와 관계없이 ×30(호우 경로와 같은 배수).
+     * 호우 경보(rainAlert) 중에는 안전(SAFE) 경로도 침수 흔적 구역을 호우 경로와 같은 배수(×8)로 피한다.
+     * 호우 모드는 상황에 따라 바뀌지 않는다(침수·지하 구간 회피가 이미 비용 식에 있다).
      */
     String edgesSql(SearchEnvelope envelope, boolean night, boolean rainAlert) {
         StringBuilder factor = new StringBuilder();
-        if (this == SAFE && rainAlert) {
-            // 지하 구간 전체(<> 'NONE')가 밤 배수 대상(PEDESTRIAN, ROAD)을 포함하므로 한 CASE로 큰 배수만 적용된다
-            factor.append(" * CASE WHEN underpass <> 'NONE' THEN ").append(RAIN_ALERT_UNDERPASS_FACTOR).append(" ELSE 1 END");
-            factor.append(" * CASE WHEN in_flood_zone THEN ").append(RAIN_ALERT_FLOOD_FACTOR).append(" ELSE 1 END");
-        } else if (this == SAFE && night) {
-            factor.append(" * CASE WHEN underpass IN ('PEDESTRIAN', 'ROAD') THEN ").append(NIGHT_UNDERPASS_FACTOR).append(" ELSE 1 END");
-        } else if (this == HEAT && night) {
-            factor.append(" * CASE WHEN underpass = 'PEDESTRIAN' THEN ").append(NIGHT_UNDERPASS_FACTOR).append(" ELSE 1 END");
+        switch (this) {
+            case SHORTEST -> factor.append(" * CASE WHEN underpass = 'ROAD' THEN ").append(ROAD_UNDERPASS_FACTOR)
+                    .append(" ELSE 1 END");
+            case SAFE -> {
+                factor.append(" * CASE WHEN underpass = 'ROAD' THEN ").append(ROAD_UNDERPASS_FACTOR);
+                if (rainAlert) {
+                    factor.append(" WHEN underpass = 'PEDESTRIAN' THEN ").append(RAIN_ALERT_UNDERPASS_FACTOR);
+                } else if (night) {
+                    factor.append(" WHEN underpass = 'PEDESTRIAN' THEN ").append(NIGHT_UNDERPASS_FACTOR);
+                }
+                factor.append(" ELSE 1 END");
+                if (rainAlert) {
+                    factor.append(" * CASE WHEN in_flood_zone THEN ").append(RAIN_ALERT_FLOOD_FACTOR).append(" ELSE 1 END");
+                }
+            }
+            case HEAT -> {
+                if (night) {
+                    factor.append(" * CASE WHEN underpass = 'PEDESTRIAN' THEN ").append(NIGHT_UNDERPASS_FACTOR).append(" ELSE 1 END");
+                }
+            }
+            case RAIN -> {
+            }
         }
         return "SELECT gid AS id, source, target, " + costExpression + factor + " AS cost, "
                 + reverseCostExpression + factor + " AS reverse_cost FROM ways"
@@ -68,4 +84,7 @@ public enum RouteMode {
 
     // compute_costs.sql의 rain_cost 지하 구간(underpass <> 'NONE') 배수와 같은 값. 밤 배수보다 커야 한다
     static final int RAIN_ALERT_UNDERPASS_FACTOR = 30;
+
+    // compute_costs.sql의 heat_cost·rain_cost 지하차도 배수와 같은 값
+    static final int ROAD_UNDERPASS_FACTOR = 30;
 }
