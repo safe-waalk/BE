@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main, deploy-ready]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: 단위 테스트 (DB 없음)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      # SPRING_PROFILES_ACTIVE가 없어서 @LocalDbIntegrationTest(DB 통합 테스트)는 실행되지 않는다
+      - name: Test
+        run: ./gradlew test
+
+  integration:
+    name: 통합 테스트 (PostGIS + pgRouting 픽스처)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:
+        image: pgrouting/pgrouting:17-3.5-3.8
+        env:
+          POSTGRES_DB: safewalk
+          POSTGRES_USER: safewalk
+          POSTGRES_PASSWORD: safewalk
+        # application-local.properties와 같은 포트
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U safewalk -d safewalk"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5433
+      PGUSER: safewalk
+      PGPASSWORD: safewalk
+      PGDATABASE: safewalk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: PostgreSQL 클라이언트 설치
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-client-17
+
+      # 스키마는 저장소의 적재 스크립트로 만들고, 데이터는 도심 일부 픽스처(db/test-fixture/build-fixture.sh로 생성)를 넣는다
+      - name: 스키마와 픽스처 적재
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 -c 'SET client_min_messages = warning' -f db/climate/schema.sql
+          /usr/lib/postgresql/17/bin/pg_restore --data-only --no-owner --exit-on-error -d safewalk db/test-fixture/central-seoul.dump
+          psql -X -c "SELECT 'ways' t, count(*) FROM ways UNION ALL SELECT 'flood_trace', count(*) FROM flood_trace UNION ALL SELECT 'cctv', count(*) FROM cctv"
+
+      - name: Test (local 프로필)
+        env:
+          SPRING_PROFILES_ACTIVE: local
+        run: ./gradlew test

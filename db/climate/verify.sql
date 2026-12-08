@@ -66,6 +66,20 @@ SELECT round(min(elevation_m)::numeric, 1) AS min, round(avg(elevation_m)::numer
        round(max(elevation_m)::numeric, 1) AS max, count(*) FILTER (WHERE elevation_m IS NULL) AS nulls
 FROM ways_vertices_pgr;
 
+\echo '== 연결 요소 (ways_vertices_pgr.component, 꼭짓점 수 상위 5개)'
+SELECT component, count(*) AS vertices,
+       round(100.0 * count(*) / (SELECT count(*) FROM ways_vertices_pgr), 2) AS pct
+FROM ways_vertices_pgr
+WHERE component IS NOT NULL
+GROUP BY component
+ORDER BY count(*) DESC
+LIMIT 5;
+
+\echo '== 연결 요소 개수 / component NULL 꼭짓점 수 (NULL은 0이어야 한다)'
+SELECT count(DISTINCT component) AS components,
+       count(*) FILTER (WHERE component IS NULL) AS null_component
+FROM ways_vertices_pgr;
+
 \echo '== 비용 컬럼 이상값 (전부 0이어야 한다)'
 SELECT count(*) FILTER (WHERE heat_cost IS NULL OR heat_cost <= 0) AS bad_heat_cost,
        count(*) FILTER (WHERE rain_cost IS NULL OR rain_cost <= 0) AS bad_rain_cost,

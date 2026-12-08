@@ -2,11 +2,12 @@ package com.safewalk.climate;
 
 import com.safewalk.climate.dto.FloodZoneListResponse;
 import com.safewalk.climate.dto.ShelterListResponse;
-import org.springframework.http.HttpStatus;
+import com.safewalk.config.ServiceArea;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
+import com.safewalk.config.ApiException;
+import com.safewalk.config.ErrorCode;
 
 @RestController
 public class ClimateLayerController {
@@ -47,17 +48,17 @@ public class ClimateLayerController {
         validateCoordinate(neLng, -180, 180, "neLng");
 
         if (swLat >= neLat || swLng >= neLng) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "swLat/swLng must be less than neLat/neLng");
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "swLat/swLng must be less than neLat/neLng");
         }
 
         if (exceedsMaxBoundsSize(swLat, swLng, neLat, neLng)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bounds must not exceed 5000m on either side");
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "bounds must not exceed 5000m on either side");
         }
     }
 
     private void validateCoordinate(double value, double min, double max, String name) {
-        if (value < min || value > max) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, name + " must be between " + min + " and " + max);
+        if (!ServiceArea.inRange(value, min, max)) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, name + " must be between " + min + " and " + max);
         }
     }
 

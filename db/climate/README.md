@@ -1,10 +1,14 @@
 # 기후 경로 데이터 (폭염/호우)
 
 폭염·호우 경보를 "이쪽으로 가세요" 보행 경로로 바꾸기 위해 로컬 PostGIS + pgRouting DB에
-보행 그래프와 기후 레이어를 적재하는 스크립트 모음이다. 대상 범위는 한성대입구역~한성대 일대다.
+보행 그래프와 기후 레이어, 안전 비용(SAFE)을 적재하는 스크립트 모음이다. 대상 범위는 **서울시 전체**다.
 
-- 적재 bbox: `S=37.572, W=126.993, N=37.600, E=127.024` (`bbox.env` 하나만 고치면 모든 스크립트에 반영된다.
-  단 `fetch-data.sh`에는 같은 값이 따로 적혀 있다)
+- 적재 bbox: `S=37.42, W=126.76, N=37.70, E=127.18` (`bbox.env` 하나만 고치면 모든 스크립트에 반영된다)
+- OSM은 Geofabrik 대한민국 PBF를 bbox로 잘라 `osmium tags-filter`로 보행·그늘 관련 요소만 남긴 `osm-data/seoul-walk.osm`을 쓴다.
+  `seoul-walk.osm`이 없으면 예전 방식(`tiles/t*.osm`, OSM API 타일)으로 동작한다.
+- SAFE 비용은 이미 Supabase에 적재된 안전 레이어를 `import-safety-from-supabase.sh`로 로컬 DB에 복사한 뒤
+  `compute_costs.sql`이 `db/safety-score/`의 백분위 점수식(`/api/safety/score`와 같은 식)으로 간선마다 계산한다. 안전 레이어가 비어 있으면 NULL로 둔다.
+- 서울 전역에서도 공간 인덱스를 타도록 침수·쉼터·안전 거리 판정은 EPSG:5186 사본(`climate_work.*5186`)으로 한다.
 - 시연 구간: 한성대입구역(37.5884, 127.0062) → 한성대학교(37.5826, 127.0103)
 
 ## 파일
@@ -13,12 +17,13 @@
 |---|---|
 | `fetch-data.sh` | 원천 데이터를 `osm-data/`로 내려받는다(이미 받아 두었으면 건너뛴다) |
 | `bbox.env` | 적재 bbox 상수. 모든 스크립트가 이 값을 쓴다 |
-| `schema.sql` | 확장(postgis, pgrouting), 계약 테이블, 인덱스. 기존 `db/schema.sql`의 안전 레이어 테이블도 `IF NOT EXISTS`로 같이 만든다 |
+| `schema.sql` | 확장(postgis, pgrouting), 계약 테이블, 인덱스. 기존 `db/legacy/schema.sql`의 안전 레이어 테이블도 `IF NOT EXISTS`로 같이 만든다 |
 | `build_graph.py` | OSM 타일 → 보행 그래프(간선·꼭짓점) CSV, 그늘 공급원 CSV, 꼭짓점 고도 |
 | `unzip_flood.py` | 침수흔적도 zip을 ASCII 파일명으로 푼다(zip 안 한글 파일명이 CP949라 그대로 풀면 깨진다) |
 | `prepare_shelters.py` | 무더위쉼터 CSV(CP949) → bbox 안 쉼터만 UTF-8 CSV로 |
 | `load_tables.sql` | 스테이징(`climate_work.*`) → 계약 테이블 |
 | `compute_costs.sql` | `shade_ratio`, `in_flood_zone`, `near_shelter`, `heat_cost`, `rain_cost` 계산 |
+| `components.sql` | `pgr_connectedComponents`로 꼭짓점마다 연결 요소 번호(`ways_vertices_pgr.component`)를 채운다. 경로 API는 꼭짓점이 가장 많은 요소(본 연결망)로만 스냅한다 |
 | `verify.sql` | 검증 쿼리(행 수, 분포, 시연 구간 세 모드 경로 비교). 읽기 전용이라 따로 돌려도 된다 |
 | `load.sh` | 위 단계를 처음부터 끝까지 실행한다 |
 
@@ -28,8 +33,9 @@ Python 스크립트는 표준 라이브러리만 쓴다(psycopg2 없이 `psql`�
 
 ```bash
 cd BE
-./db/climate/fetch-data.sh   # 원천 데이터가 없을 때만
-./db/climate/load.sh         # 로컬 DB(localhost:5433, safewalk/safewalk)에 적재 + 검증 출력
+./db/climate/fetch-data.sh                  # 원천 데이터가 없을 때만 (Geofabrik PBF, SRTM, 쉼터, 침수흔적도)
+./db/climate/import-safety-from-supabase.sh # Supabase 안전 레이어 → 로컬 DB (.env 필요)
+./db/climate/load.sh                        # 로컬 DB(localhost:5433, safewalk/safewalk)에 적재 + 검증 출력
 ```
 
 필요한 것: `psql`, `ogr2ogr`/`ogrinfo`(GDAL), `python3`, 실행 중인 `be-db-1`
@@ -52,7 +58,9 @@ cd BE
 기존 안전 레이어 테이블(`crime_zone`, `cctv`, `security_light`, `safety_bell`, `report`)은 **만들기만 하고 비우지 않는다**.
 
 단계: 입력 확인 → 확장/스키마(+ `ways` 컬럼이 계약과 같은지 확인) → 그래프 빌드·스테이징 →
-침수흔적도 → 무더위쉼터 → 계약 테이블로 옮기기 → 비용 계산(NULL·0 이하 비용이 있으면 롤백) → 검증 출력.
+침수흔적도 → 무더위쉼터 → 계약 테이블로 옮기기 → 비용 계산(NULL·0 이하 비용이 있으면 롤백) → 연결 요소(`components.sql`) → 검증 출력.
+
+이미 적재된 DB에 새 컬럼만 붙일 때는 `db/migrations/`의 일회성 스크립트를 쓴다(예: `2026-12-07-ways-vertices-component.sql`).
 
 ## 데이터 출처와 라이선스
 
@@ -152,7 +160,7 @@ CP949 CSV에서 `쉼터명칭`→`name`, `시설구분2`→`facility_type`, `도
 ## 비용 공식
 
 ```
-heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio)) * (near_shelter ? 0.85 : 1.0)
+heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio)) * (near_shelter ? 0.85 : 1.0) * (underpass = 'ROAD' ? 30 : 1)
 rain_cost = length_m * (in_flood_zone ? 8 : 1) * (underpass <> 'NONE' ? 30 : 1)
 ```
 

@@ -37,17 +37,21 @@ final class RouteAssembler {
         return edges.stream().mapToDouble(RouteEdge::lengthM).sum();
     }
 
-    /** safety_score가 있는 간선의 평균. 하나도 없으면 기본값 70. */
+    /**
+     * safety_score가 있는 간선의 길이 가중 평균. 하나도 없으면 기본값 70.
+     * 5m짜리 횡단보도 조각과 300m 골목이 같은 무게로 섞이지 않게 길이로 가중한다.
+     */
     static int estimatedSafetyScore(List<RouteEdge> edges) {
-        double total = 0.0;
-        int count = 0;
+        double weighted = 0.0;
+        double length = 0.0;
         for (RouteEdge edge : edges) {
             if (edge.safetyScore() != null) {
-                total += edge.safetyScore();
-                count++;
+                double w = Math.max(edge.lengthM(), 0.0);
+                weighted += edge.safetyScore() * w;
+                length += w;
             }
         }
-        return count > 0 ? (int) Math.round(total / count) : DEFAULT_SAFETY_SCORE;
+        return length > 0.0 ? (int) Math.round(weighted / length) : DEFAULT_SAFETY_SCORE;
     }
 
     /**

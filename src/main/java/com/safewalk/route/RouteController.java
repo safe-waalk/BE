@@ -1,16 +1,19 @@
 package com.safewalk.route;
 
 import com.safewalk.route.dto.RouteResponse;
-import org.springframework.http.HttpStatus;
+import com.safewalk.config.ServiceArea;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
+import com.safewalk.config.ApiException;
+import com.safewalk.config.ErrorCode;
 
 @RestController
 @RequestMapping("/api/route")
 public class RouteController {
+
+    private static final java.util.Set<String> ALERTS = java.util.Set.of("NONE", "HEAT", "RAIN");
 
     private final RouteService routeService;
 
@@ -24,18 +27,20 @@ public class RouteController {
             @RequestParam double startLng,
             @RequestParam double endLat,
             @RequestParam double endLng,
-            @RequestParam String mode) {
+            @RequestParam String mode,
+            @RequestParam(defaultValue = "NONE") String alert) {
 
-        if (startLat < -90 || startLat > 90 || endLat < -90 || endLat > 90) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "위도는 -90~90 사이여야 합니다");
-        }
-        if (startLng < -180 || startLng > 180 || endLng < -180 || endLng > 180) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "경도는 -180~180 사이여야 합니다");
-        }
+        ServiceArea.require(startLat, startLng);
+        ServiceArea.require(endLat, endLng);
         if (!RouteMode.isSupported(mode)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "mode는 SAFE, SHORTEST, HEAT, RAIN 중 하나여야 합니다");
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "mode는 SAFE, SHORTEST, HEAT, RAIN 중 하나여야 합니다");
         }
 
-        return routeService.findRoute(startLat, startLng, endLat, endLng, mode);
+        if (!ALERTS.contains(alert)) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "alert는 NONE, HEAT, RAIN 중 하나여야 합니다");
+        }
+
+        // 호우 경보 중이면 안전 경로도 침수 흔적 구역을 피한다
+        return routeService.findRoute(startLat, startLng, endLat, endLng, mode, "RAIN".equals(alert));
     }
 }

@@ -81,8 +81,16 @@ def parse_tiles(paths):
     raw = Counter()
 
     for path in paths:
-        for _, el in ET.iterparse(path, events=("end",)):
+        root = None
+        for event, el in ET.iterparse(path, events=("start", "end")):
+            if event == "start":
+                if root is None:
+                    root = el
+                continue
             tag = el.tag
+            # 서울 전체 파일(수백만 요소)에서 다 읽은 요소가 root에 매달려 메모리가 쌓이지 않게 비운다
+            if tag in ("node", "way", "relation") and root is not None and len(root) > 10000:
+                root.clear()
             if tag == "node":
                 raw["node"] += 1
                 nid = int(el.get("id"))
@@ -137,11 +145,16 @@ def parse_layer(tags):
 
 def classify_underpass(tags):
     # building_passage는 건물 1층을 관통하는 지상 통로라 지하로 보지 않는다(covered로만 처리).
+    # 차도는 tunnel 태그가 있을 때만 지하차도(ROAD)로 본다. tunnel 없이 layer<0만 있는 차도는
+    # 대부분 고가도로·다리 밑을 지나는 지상 도로라서 지하로 보지 않는다(서울 실데이터: 이름 없는 service 등 수십 km).
+    # 보행로는 지하상가·지하보도가 layer<0(+level/indoor)만으로 그려지는 경우가 많아 layer<0도 지하로 본다.
     tunnel = tags.get("tunnel")
-    underground = (tunnel not in (None, "no", "building_passage")) or parse_layer(tags) < 0
-    if not underground:
+    if tunnel == "building_passage":
         return "NONE"
-    return "PEDESTRIAN" if tags.get("highway") in PEDESTRIAN_HIGHWAY else "ROAD"
+    has_tunnel = tunnel not in (None, "no")
+    if tags.get("highway") in PEDESTRIAN_HIGHWAY:
+        return "PEDESTRIAN" if has_tunnel or parse_layer(tags) < 0 else "NONE"
+    return "ROAD" if has_tunnel else "NONE"
 
 
 def is_covered(tags):
@@ -395,15 +408,18 @@ def write_csv(path, header, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--osm-data", required=True, help="tiles/ 와 *.hgt.gz 가 있는 디렉터리")
+    parser.add_argument("--osm-data", required=True,
+                        help="seoul-walk.osm(또는 tiles/t*.osm)과 *.hgt.gz 가 있는 디렉터리")
     parser.add_argument("--out", required=True, help="CSV를 쓸 디렉터리")
     parser.add_argument("--bbox-file", default=os.path.join(HERE, "bbox.env"))
     args = parser.parse_args()
 
     bbox = read_bbox(args.bbox_file)
-    tiles = sorted(glob.glob(os.path.join(args.osm_data, "tiles", "t*.osm")))
+    # 서울 전체: fetch-data.sh가 Geofabrik PBF에서 잘라 거른 OSM XML 한 파일. 없으면 예전 API 타일을 쓴다.
+    single = os.path.join(args.osm_data, "seoul-walk.osm")
+    tiles = [single] if os.path.exists(single) else sorted(glob.glob(os.path.join(args.osm_data, "tiles", "t*.osm")))
     if not tiles:
-        raise SystemExit(f"{args.osm_data}/tiles/t*.osm 이 없다")
+        raise SystemExit(f"{args.osm_data}/seoul-walk.osm 또는 tiles/t*.osm 이 없다")
     srtm = Srtm(args.osm_data)
     if not srtm.tiles:
         raise SystemExit(f"{args.osm_data}/*.hgt.gz 가 없다")

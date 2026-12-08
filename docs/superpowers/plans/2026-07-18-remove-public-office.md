@@ -4,7 +4,7 @@
 
 **Goal:** `GET /api/safety/summary` 응답과 관련 코드/스키마 문서에서 `publicOffice`(관공서) 데이터를 완전히 제거한다.
 
-**Architecture:** `SafetySummaryResponse` 레코드의 필드 수를 5개→4개로 줄이고, `SafetyQueryService`에서 관공서 쿼리 호출을 제거한다. 이 변경이 테스트 3종에 동시에 영향을 주므로 Task 1에서 한 번에 처리한다. `HealthController`, `db/schema.sql`, 설계/계획 문서는 각각 독립적인 후속 Task로 정리한다.
+**Architecture:** `SafetySummaryResponse` 레코드의 필드 수를 5개→4개로 줄이고, `SafetyQueryService`에서 관공서 쿼리 호출을 제거한다. 이 변경이 테스트 3종에 동시에 영향을 주므로 Task 1에서 한 번에 처리한다. `HealthController`, `db/legacy/schema.sql`, 설계/계획 문서는 각각 독립적인 후속 Task로 정리한다.
 
 **Tech Stack:** Spring Boot 4.0.7, JUnit 5 + AssertJ + Mockito, Java 21 records.
 
@@ -325,21 +325,21 @@ git commit -m "refactor: drop public_office from health check table counts"
 
 ---
 
-### Task 3: db/schema.sql에서 public_office 테이블 정의 제거
+### Task 3: db/legacy/schema.sql에서 public_office 테이블 정의 제거
 
 **Files:**
-- Modify: `db/schema.sql`
+- Modify: `db/legacy/schema.sql`
 
 **Interfaces:** 없음 (문서 성격의 스키마 파일, 실행되지 않음 — 실제 Supabase DB는 변경하지 않는다)
 
 - [x] **Step 1: public_office 테이블/인덱스 정의 삭제**
 
-`db/schema.sql`에서 35~43번째 줄(`-- ⑤ 관공서 ...` 주석과 `CREATE TABLE public_office (...)` 블록 전체)을 삭제하고, 63번째 줄(`CREATE INDEX idx_office_geom ON public_office USING GIST(geom);`)을 삭제. 수정 후 전체 파일:
+`db/legacy/schema.sql`에서 35~43번째 줄(`-- ⑤ 관공서 ...` 주석과 `CREATE TABLE public_office (...)` 블록 전체)을 삭제하고, 63번째 줄(`CREATE INDEX idx_office_geom ON public_office USING GIST(geom);`)을 삭제. 수정 후 전체 파일:
 
 ```sql
 -- Safe-walk 데이터베이스 스키마
 -- 작업계획서(Safe-walk_백엔드_작업계획서.md) 1단계 기준
--- 실행: psql -d safewalk -f BE/db/schema.sql
+-- 실행: psql -d safewalk -f BE/db/legacy/schema.sql
 
 -- ① 범죄 위험 구역 (crime_zones.csv)
 CREATE TABLE crime_zone (
@@ -395,7 +395,7 @@ CREATE INDEX idx_report_geom ON report USING GIST(geom);
 - [x] **Step 2: 커밋**
 
 ```bash
-git add db/schema.sql
+git add db/legacy/schema.sql
 git commit -m "docs: remove public_office table definition from schema.sql"
 ```
 

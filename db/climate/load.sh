@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 기후 경로(폭염/호우) 데이터를 로컬 PostGIS+pgRouting DB에 처음부터 끝까지 적재한다.
-#   확장/스키마 → 보행 그래프 빌드·적재 → 침수흔적도 → 무더위쉼터 → 비용 컬럼 계산 → 검증 쿼리
+#   확장/스키마 → 보행 그래프 빌드·적재 → 침수흔적도 → 무더위쉼터 → 비용 컬럼 계산 → 연결 요소 → 검증 쿼리
 # 몇 번을 돌려도 같은 결과가 된다(계약 테이블은 비우고 다시 채우고, id는 입력 순서로 매긴다).
 #
 # 사용: cd BE && ./db/climate/load.sh
@@ -30,7 +30,8 @@ step() { printf '\n==== [%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 # ── 0. 입력 확인 ─────────────────────────────────────────────
 if [ -z "${OSM_DATA:-}" ]; then
   OSM_DATA=osm-data
-  if ! readable "$OSM_DATA/tiles/t00.osm" && readable osm-data/work/input/tiles/t00.osm; then
+  if ! readable "$OSM_DATA/seoul-walk.osm" && ! readable "$OSM_DATA/tiles/t00.osm" \
+     && readable osm-data/work/input/tiles/t00.osm; then
     OSM_DATA=osm-data/work/input
   fi
 fi
@@ -39,7 +40,13 @@ WORK="${WORK:-osm-data/work/climate}"
 step "입력 확인 (OSM_DATA=$OSM_DATA, WORK=$WORK)"
 missing=0
 inputs=("$OSM_DATA/N37E126.hgt.gz" "$OSM_DATA/N37E127.hgt.gz" "$OSM_DATA/raw/shelters_seoul.csv")
-for i in $(seq -w 0 15); do inputs+=("$OSM_DATA/tiles/t$i.osm"); done
+if readable "$OSM_DATA/seoul-walk.osm"; then
+  OSM_INPUT="서울 전체 seoul-walk.osm"
+  tail -c 64 "$OSM_DATA/seoul-walk.osm" | grep -q '</osm>' || { echo "잘린 OSM 파일: $OSM_DATA/seoul-walk.osm" >&2; exit 1; }
+else
+  OSM_INPUT="OSM 타일 16개"
+  for i in $(seq -w 0 15); do inputs+=("$OSM_DATA/tiles/t$i.osm"); done
+fi
 for f in "${inputs[@]}"; do
   if ! readable "$f"; then echo "읽을 수 없음: $f" >&2; missing=1; fi
 done
@@ -50,10 +57,11 @@ done
 [ "${#flood_zips[@]}" -gt 0 ] || { echo "침수흔적도 zip이 없다: $OSM_DATA/raw/flood/*.zip" >&2; missing=1; }
 [ "$missing" -eq 0 ] || { echo "입력 파일을 읽을 수 없어 중단한다." >&2; exit 1; }
 for t in "$OSM_DATA"/tiles/t*.osm; do
+  [ -e "$t" ] || continue
   tail -c 64 "$t" | grep -q '</osm>' || { echo "잘린 OSM 타일: $t" >&2; exit 1; }
 done
 mkdir -p "$WORK/graph" "$WORK/flood"
-echo "OSM 타일 16개, 고도 타일 2개, 무더위쉼터 CSV 1개, 침수흔적도 zip ${#flood_zips[@]}개 확인"
+echo "$OSM_INPUT, 고도 타일 2개, 무더위쉼터 CSV 1개, 침수흔적도 zip ${#flood_zips[@]}개 확인"
 
 # ── 1. 확장/스키마 ───────────────────────────────────────────
 step "확장/스키마 (db/climate/schema.sql)"
@@ -161,6 +169,19 @@ step "계약 테이블로 옮기기 (load_tables.sql)"
 step "그늘 비율·플래그·비용 계산 (compute_costs.sql)"
 "${PSQL[@]}" --single-transaction ${FLOOD_NEAR_M:+-v "flood_near_m=$FLOOD_NEAR_M"} \
   -c 'SET client_min_messages = warning' -f "$HERE/compute_costs.sql"
+
+# ── 5-1. 연결 요소 ──────────────────────────────────────────
+# 경로 API가 본 연결망(꼭짓점이 가장 많은 요소)으로만 스냅하도록 꼭짓점마다 요소 번호를 둔다.
+step "연결 요소 (components.sql)"
+"${PSQL[@]}" --single-transaction -f "$HERE/components.sql"
+
+# 비용 계산이 ways를 여러 번 UPDATE해서 옛 행 버전이 디스크에 남는다(서울 전체 기준 실제 85MB가 611MB로 부풂).
+# VACUUM FULL로 테이블·인덱스를 새로 써서 운영 DB 용량(Supabase 무료 0.5GB)을 지킨다. 트랜잭션 밖에서만 돈다.
+step "테이블 다시 쓰기 (VACUUM FULL)"
+"${PSQL[@]}" -c 'VACUUM (FULL, ANALYZE) ways' -c 'VACUUM (FULL, ANALYZE) ways_vertices_pgr' \
+  -c 'VACUUM (FULL, ANALYZE) flood_trace' -c 'VACUUM (FULL, ANALYZE) cooling_shelter'
+"${PSQL[@]}" -c "SELECT relname, pg_size_pretty(pg_total_relation_size(oid)) FROM pg_class
+                 WHERE relname IN ('ways', 'ways_vertices_pgr', 'flood_trace', 'cooling_shelter') ORDER BY 1"
 
 # ── 6. 검증 ─────────────────────────────────────────────────
 step "검증 (verify.sql)"

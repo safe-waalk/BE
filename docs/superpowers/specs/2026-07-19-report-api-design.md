@@ -2,11 +2,11 @@
 
 - **작성일**: 2026-07-19
 - **브랜치**: TW
-- **관련 문서**: `db/schema.sql`, `docs/report-api-onboarding.md`
+- **관련 문서**: `db/legacy/schema.sql`, `docs/report-api-onboarding.md`
 
 ## 범위
 
-현재 `db/schema.sql`의 `report` 테이블을 스키마 변경 없이 그대로 사용한다. AI 분류 연동과 관리자 검토/승인은 이번 범위 밖이다.
+현재 `db/legacy/schema.sql`의 `report` 테이블을 스키마 변경 없이 그대로 사용한다. AI 분류 연동과 관리자 검토/승인은 이번 범위 밖이다.
 
 ## 엔드포인트
 

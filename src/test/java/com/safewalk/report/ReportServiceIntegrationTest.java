@@ -1,23 +1,26 @@
 package com.safewalk.report;
 
+import com.safewalk.LocalDbIntegrationTest;
 import com.safewalk.report.dto.ReportRequest;
 import com.safewalk.report.dto.ReportResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest
+@LocalDbIntegrationTest
+// 테스트가 쓴 신고는 매번 롤백한다
+@Transactional
 class ReportServiceIntegrationTest {
 
     @Autowired
     private ReportService reportService;
 
     @Test
-    void savedReportAppearsInList() {
+    void pendingReportIsNotInPublicList() {
         ReportRequest request = new ReportRequest("골목 가로등 없음", 37.5665, 126.9780, "LIGHTING", "HIGH");
         ReportResponse saved = reportService.save(request);
 
@@ -27,8 +30,9 @@ class ReportServiceIntegrationTest {
         assertThat(saved.category()).isEqualTo("LIGHTING");
         assertThat(saved.severity()).isEqualTo("HIGH");
 
-        List<ReportResponse> all = reportService.findAll();
-        assertThat(all).anyMatch(r -> r.id() == saved.id());
+        List<ReportResponse> all = reportService.findApproved();
+        // 검토 전(PENDING) 신고는 공개 목록에 나오지 않는다
+        assertThat(all).noneMatch(r -> r.id() == saved.id());
     }
 
     @Test

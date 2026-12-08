@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -38,6 +39,18 @@ class RouteControllerTest {
                         .param("endLat", "37.56")
                         .param("endLng", "126.97")
                         .param("mode", "SAFE"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void nanOrOutsideSeoulReturns400() throws Exception {
+        mockMvc.perform(get("/api/route")
+                        .param("startLat", "NaN").param("startLng", "127.0")
+                        .param("endLat", "37.58").param("endLng", "127.01").param("mode", "SAFE"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/route")
+                        .param("startLat", "35.1").param("startLng", "129.0")
+                        .param("endLat", "37.58").param("endLng", "127.01").param("mode", "SAFE"))
                 .andExpect(status().isBadRequest());
     }
 
@@ -65,7 +78,7 @@ class RouteControllerTest {
 
     @Test
     void nodeNotFoundReturns404() throws Exception {
-        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyString()))
+        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyString(), anyBoolean()))
                 .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "경로 탐색 가능 구역이 아닙니다"));
 
         mockMvc.perform(get("/api/route")
@@ -79,7 +92,7 @@ class RouteControllerTest {
 
     @Test
     void noPathFoundReturns404() throws Exception {
-        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyString()))
+        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyString(), anyBoolean()))
                 .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "두 지점 사이 경로를 찾을 수 없습니다"));
 
         mockMvc.perform(get("/api/route")
@@ -93,7 +106,7 @@ class RouteControllerTest {
 
     @Test
     void validSafeRequestReturns200WithBody() throws Exception {
-        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq("SAFE")))
+        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq("SAFE"), anyBoolean()))
                 .thenReturn(new RouteResponse(
                         List.of(
                                 new Coordinate(37.5665, 126.978),
@@ -114,8 +127,38 @@ class RouteControllerTest {
     }
 
     @Test
+    void rainAlertIsPassedToService() throws Exception {
+        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq("SAFE"), anyBoolean()))
+                .thenReturn(new RouteResponse(List.of(new Coordinate(37.5665, 126.978)), 10.0, 90));
+
+        mockMvc.perform(get("/api/route")
+                        .param("startLat", "37.5665")
+                        .param("startLng", "126.978")
+                        .param("endLat", "37.56")
+                        .param("endLng", "126.97")
+                        .param("mode", "SAFE")
+                        .param("alert", "RAIN"))
+                .andExpect(status().isOk());
+
+        verify(routeService).findRoute(37.5665, 126.978, 37.56, 126.97, "SAFE", true);
+    }
+
+    @Test
+    void unknownAlertReturns400() throws Exception {
+        mockMvc.perform(get("/api/route")
+                        .param("startLat", "37.5665")
+                        .param("startLng", "126.978")
+                        .param("endLat", "37.56")
+                        .param("endLng", "126.97")
+                        .param("mode", "SAFE")
+                        .param("alert", "SNOW"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(routeService);
+    }
+
+    @Test
     void validHeatRequestReturnsExposureAndShelters() throws Exception {
-        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq("HEAT")))
+        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq("HEAT"), anyBoolean()))
                 .thenReturn(new RouteResponse(
                         List.of(
                                 new Coordinate(37.5884, 127.0062),
@@ -150,7 +193,7 @@ class RouteControllerTest {
 
     @Test
     void validRainRequestReturnsRefugeAndEmptyShelters() throws Exception {
-        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq("RAIN")))
+        when(routeService.findRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble(), eq("RAIN"), anyBoolean()))
                 .thenReturn(new RouteResponse(
                         List.of(
                                 new Coordinate(37.5884, 127.0062),

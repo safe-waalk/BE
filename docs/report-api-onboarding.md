@@ -2,13 +2,14 @@
 
 - **작성일**: 2026-07-19
 - **대상**: 신고(report) API를 새로 맡는 협업자
-- **관련 문서**: `db/schema.sql`, `docs/superpowers/specs/2026-07-17-spatial-safety-query-api-design.md`, `docs/superpowers/specs/2026-07-19-map-bounds-layer-query-design.md`, Desktop의 `safewalk_finetuning_project_plan.md` (로컬 전용 파일이라 이 저장소에는 없음 — 신고 관련 내용만 아래에 발췌해둠)
+- **현재 기준**: 이 문서는 작성 당시 스냅샷이다. 지금 `report` 정의는 `db/climate/schema.sql`이고, 기존 DB는 `db/migrations/2026-12-07-report-constraints.sql`로 맞춘다 (CHECK 제약, `geom NOT NULL`, `created_at TIMESTAMPTZ`, `reviewed_at`)
+- **관련 문서**: `db/legacy/schema.sql`, `docs/superpowers/specs/2026-07-17-spatial-safety-query-api-design.md`, `docs/superpowers/specs/2026-07-19-map-bounds-layer-query-design.md`, Desktop의 `safewalk_finetuning_project_plan.md` (로컬 전용 파일이라 이 저장소에는 없음 — 신고 관련 내용만 아래에 발췌해둠)
 
 ## 왜 독립적으로 작업 가능한가
 
 현재 `SY` 브랜치에서 지도 bounds 레이어 조회 API(`cctv`/`security_light`/`safety_bell`/`crime_zone`, `com.safewalk.safety` 패키지)를 작업 중이다. `report` 테이블/API는 완전히 다른 패키지·다른 테이블이라 병행 작업해도 파일 충돌이 없다. 새 브랜치를 따로 파서 진행하면 된다 (예: `report-api`).
 
-## 지금 실제로 존재하는 것 (기준: `db/schema.sql`)
+## 지금 실제로 존재하는 것 (기준: `db/legacy/schema.sql`)
 
 ```sql
 CREATE TABLE report (
@@ -26,7 +27,7 @@ API/컨트롤러/서비스 코드는 아직 없다. `HealthController`의 테이
 
 ## 주의: 원 기획 문서와 실제 스키마가 다르다
 
-Desktop의 `safewalk_finetuning_project_plan.md` (12.5 reports)에는 `user_id`, `image_url`, `ai_category`, `ai_severity`, `ai_summary`, `admin_weight`, `reviewed_at` 등이 포함된 훨씬 풍부한 스키마가 정의되어 있다. 그건 최종 비전이고, **현재 `db/schema.sql`에는 반영되어 있지 않다**.
+Desktop의 `safewalk_finetuning_project_plan.md` (12.5 reports)에는 `user_id`, `image_url`, `ai_category`, `ai_severity`, `ai_summary`, `admin_weight`, `reviewed_at` 등이 포함된 훨씬 풍부한 스키마가 정의되어 있다. 그건 최종 비전이고, **현재 `db/legacy/schema.sql`에는 반영되어 있지 않다**.
 
 이번 작업 범위를 잡을 때 "지금 스키마 그대로 최소 기능만 구현" vs "스키마 마이그레이션부터 포함"을 브레인스토밍 단계에서 먼저 정해야 한다. 스키마 변경은 범위가 커지므로 신중히 판단할 것 — 이 저장소는 지금까지 기능을 작게 쪼개서 스펙/계획을 나눠온 관례가 있다 (`docs/superpowers/specs/` 참고).
 
@@ -68,7 +69,7 @@ Desktop의 `safewalk_finetuning_project_plan.md` (12.5 reports)에는 `user_id`,
 
 - 패키지: `com.safewalk.report` (안전 API가 `com.safewalk.safety`인 것과 대응), DTO는 `com.safewalk.report.dto`
 - ORM 안 씀 — `NamedParameterJdbcTemplate` 직접 사용 (`SafetyQueryService` 참고)
-- 검증 실패는 `ResponseStatusException(HttpStatus.BAD_REQUEST, ...)` 직접 던짐, 전역 예외 핸들러 없음
+- 검증 실패는 `ApiException(ErrorCode.INVALID_REQUEST, ...)`(좌표가 서울 밖이면 `ServiceArea.require`가 `OUT_OF_SERVICE_AREA`)로 던짐. `GlobalExceptionHandler`가 Problem Details + `code`로 바꾼다 (코드 표는 README "에러 응답")
 - Java 21 record로 DTO 작성
 - `@WebMvcTest` + 실DB 통합 테스트 조합 (`SafetyControllerTest`/`SafetyQueryServiceIntegrationTest` 참고)
 

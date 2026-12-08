@@ -60,28 +60,61 @@ UPDATE ways SET shade_ratio = 1.0 WHERE underpass = 'PEDESTRIAN' OR covered;
 \else
 \set flood_near_m 10
 \endif
-UPDATE ways w
-SET in_flood_zone = EXISTS (
-    SELECT 1 FROM flood_trace f
-    WHERE ST_DWithin(w.the_geom::geography, f.geom::geography, :flood_near_m)
-);
+-- 서울 전역(수십만 간선)에서도 공간 인덱스를 타도록 5186(미터) 사본으로 거리 비교를 한다.
+-- geography로 캐스팅하면 geometry GiST 인덱스를 못 써서 간선 수 x 폴리곤 수만큼 훑는다.
+DROP TABLE IF EXISTS climate_work.flood5186;
+CREATE TABLE climate_work.flood5186 AS SELECT id, ST_Transform(geom, 5186) AS geom FROM flood_trace;
+CREATE INDEX ON climate_work.flood5186 USING GIST (geom);
+ANALYZE climate_work.flood5186;
 
-UPDATE ways w
-SET near_shelter = EXISTS (
-    SELECT 1 FROM cooling_shelter s
-    WHERE ST_DWithin(w.the_geom::geography, s.geom::geography, 50)
-);
+DROP TABLE IF EXISTS climate_work.shelter5186;
+CREATE TABLE climate_work.shelter5186 AS SELECT id, ST_Transform(geom, 5186) AS geom FROM cooling_shelter;
+CREATE INDEX ON climate_work.shelter5186 USING GIST (geom);
+ANALYZE climate_work.shelter5186;
+
+UPDATE ways SET in_flood_zone = false, near_shelter = false;
+
+UPDATE ways w SET in_flood_zone = true
+FROM climate_work.edge5186 e
+WHERE w.gid = e.gid
+  AND EXISTS (SELECT 1 FROM climate_work.flood5186 f WHERE ST_DWithin(e.geom, f.geom, :flood_near_m));
+
+UPDATE ways w SET near_shelter = true
+FROM climate_work.edge5186 e
+WHERE w.gid = e.gid
+  AND EXISTS (SELECT 1 FROM climate_work.shelter5186 s WHERE ST_DWithin(e.geom, s.geom, 50));
 
 -- ── 비용 ─────────────────────────────────────────────────────
--- heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio)) * (near_shelter ? 0.85 : 1.0)
+-- heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio)) * (near_shelter ? 0.85 : 1.0) * (underpass = 'ROAD' ? 30 : 1)
+--   지하차도(ROAD)는 지붕 덕에 그늘 100%로 잡히지만 보행자용 길이 아니라 폭염 경로에서도 피한다
 -- rain_cost = length_m * (in_flood_zone ? 8 : 1) * (underpass <> 'NONE' ? 30 : 1)
 UPDATE ways
 SET heat_cost = length_m * (1 + 1.5 * (1 - shade_ratio))
-                         * CASE WHEN near_shelter THEN 0.85 ELSE 1.0 END,
+                         * CASE WHEN near_shelter THEN 0.85 ELSE 1.0 END
+                         * CASE WHEN underpass = 'ROAD' THEN 30 ELSE 1 END,
     rain_cost = length_m * CASE WHEN in_flood_zone THEN 8 ELSE 1 END
-                         * CASE WHEN underpass <> 'NONE' THEN 30 ELSE 1 END,
-    safety_score = NULL,
-    safety_cost = NULL;
+                         * CASE WHEN underpass <> 'NONE' THEN 30 ELSE 1 END;
+
+-- ── 안전 점수·비용 (SAFE 모드) ────────────────────────────────
+-- 서울 간선 실측 분포 기준의 백분위 점수다. 식과 기준값은 db/safety-score/에 있고
+-- /api/safety/score(SafetyScoreCalculator)와 같다. 그래야 지점 점수와 경로 점수가 같은 잣대가 된다.
+--   01-features.sql: 간선별 CCTV·보안등·안심벨·범죄주의구역 원자료(way_safety_features)
+--   02-score.sql   : 백분위 점수(40~100, 범죄주의구역 등급당 4% 감점)와
+--                    safety_cost = cost * (1 + (100 - score)/100 * 2)
+-- 보안등·안심벨 공공데이터가 빠진 구(1km 안에 거의 없음)는 그 항목을 빼고 나머지 비중으로 계산한다.
+-- 안전 레이어가 전부 비어 있으면 점수를 매기지 않고 NULL로 둔다(SAFE는 COALESCE(safety_cost, cost)로 폴백).
+UPDATE ways SET safety_score = NULL, safety_cost = NULL;
+
+\set has_safety_data 'false'
+SELECT (EXISTS (SELECT 1 FROM crime_zone) OR EXISTS (SELECT 1 FROM cctv)
+        OR EXISTS (SELECT 1 FROM security_light) OR EXISTS (SELECT 1 FROM safety_bell)) AS has_safety_data \gset
+
+\if :has_safety_data
+\ir ../safety-score/01-features.sql
+\ir ../safety-score/02-score.sql
+\else
+\echo '안전 레이어(crime_zone/cctv/security_light/safety_bell)가 비어 있어 safety_score/safety_cost를 NULL로 둔다'
+\endif
 
 -- pgRouting이 깨지지 않도록 NULL·0 이하 비용이 하나라도 있으면 전체를 되돌린다.
 DO $$
@@ -91,7 +124,9 @@ BEGIN
     WHERE cost IS NULL OR cost <= 0 OR reverse_cost IS NULL OR reverse_cost <= 0
        OR heat_cost IS NULL OR heat_cost <= 0 OR rain_cost IS NULL OR rain_cost <= 0
        OR shade_ratio IS NULL OR shade_ratio < 0 OR shade_ratio > 1
-       OR in_flood_zone IS NULL OR near_shelter IS NULL OR underpass IS NULL;
+       OR in_flood_zone IS NULL OR near_shelter IS NULL OR underpass IS NULL
+       OR (safety_cost IS NOT NULL AND safety_cost <= 0)
+       OR (safety_score IS NOT NULL AND (safety_score < 0 OR safety_score > 100));
     IF bad > 0 THEN
         RAISE EXCEPTION '비용/플래그가 비었거나 범위를 벗어난 간선 %개', bad;
     END IF;

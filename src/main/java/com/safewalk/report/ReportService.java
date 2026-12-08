@@ -1,5 +1,6 @@
 package com.safewalk.report;
 
+import com.safewalk.moderation.ReportModerationService;
 import com.safewalk.report.dto.ReportRequest;
 import com.safewalk.report.dto.ReportResponse;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -14,9 +15,11 @@ import java.util.List;
 public class ReportService {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final ReportModerationService moderationService;
 
-    public ReportService(NamedParameterJdbcTemplate jdbcTemplate) {
+    public ReportService(NamedParameterJdbcTemplate jdbcTemplate, ReportModerationService moderationService) {
         this.jdbcTemplate = jdbcTemplate;
+        this.moderationService = moderationService;
     }
 
     public ReportResponse save(ReportRequest request) {
@@ -32,15 +35,23 @@ public class ReportService {
                 .addValue("severity", request.severity())
                 .addValue("lat", request.lat())
                 .addValue("lng", request.lng());
-        return jdbcTemplate.queryForObject(sql, params, ReportService::mapRow);
+        ReportResponse saved = jdbcTemplate.queryForObject(sql, params, ReportService::mapRow);
+        // 사전 검수(꺼져 있으면 아무것도 안 함). 별도 스레드에서 돌고 실패해도 저장 응답에는 영향이 없다. 좌표는 넘기지 않는다
+        if (saved != null) {
+            moderationService.requestModeration(saved.id(), saved.content());
+        }
+        return saved;
     }
 
-    public List<ReportResponse> findAll() {
+    /** 공개 목록. 좌표는 소수 4자리(약 10m)로 반올림해 정확한 집 위치가 드러나지 않게 한다 */
+    public List<ReportResponse> findApproved() {
         String sql = """
                 SELECT id, content, category, severity, status,
-                       ST_Y(geom) AS lat, ST_X(geom) AS lng, created_at
+                       ROUND(ST_Y(geom)::numeric, 4) AS lat, ROUND(ST_X(geom)::numeric, 4) AS lng, created_at
                 FROM report
+                WHERE status = 'APPROVED'
                 ORDER BY created_at DESC
+                LIMIT 100
                 """;
         return jdbcTemplate.query(sql, new MapSqlParameterSource(), ReportService::mapRow);
     }
