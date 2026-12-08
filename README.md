@@ -41,6 +41,7 @@
 | `SAFEWALK_RATE_LIMIT_ROUTE` / `_REPORT` / `_MAP` | IP별 분당 요청 한도 |
 | `SAFEWALK_DB_POOL_SIZE` | 커넥션 풀 크기 (기본 10) |
 | `SAFEWALK_WARMUP_ENABLED` | 기동 직후 DB 캐시 워밍업 (기본 `true`) |
+| `SAFEWALK_MODERATION_ENABLED` / `_BASE_URL` / `_MODEL` / `_TIMEOUT` | 신고 사전 검수(로컬 LLM). 기본 꺼짐, `http://localhost:11434`, `qwen3.5:4b`, `15s` |
 | `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` | 공인 대역 프록시 뒤일 때 신뢰할 프록시 대역 |
 | `SPRING_PROFILES_ACTIVE` | `local`이면 로컬 Docker DB 사용 |
 
@@ -72,7 +73,8 @@ src/main/java/com/safewalk/
 ├─ safety/                 안전 인프라 조회 (summary / layers / score)
 ├─ route/                  도보 경로 탐색
 ├─ climate/                무더위쉼터·침수흔적 레이어, 경보 시뮬레이션
-└─ report/                 위험 신고
+├─ report/                 위험 신고
+└─ moderation/             신고 사전 검수 (정규식 개인정보·조작 문구 + 로컬 LLM, 참고값만 기록)
 db/
 ├─ climate/                보행 그래프 + 기후·안전 비용 적재 스크립트 (현행)
 ├─ migrations/             이미 적재된 DB용 일회성 변경 SQL
@@ -200,6 +202,7 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 | DB 연결 | 기본 `sslmode=require`. 쿼리 8초 상한, 커넥션 풀 10 |
 | DB 캐시 워밍업 | 기동 직후 별도 스레드에서 장거리 경로 9건(3쌍 x `SHORTEST`·`SAFE`·`RAIN`)과 레이어 조회를 한 번 돌려 첫 요청 지연을 줄인다. 기동을 막지 않고 실패는 WARN 로그만. `safewalk.warmup.enabled`(기본 `true`). 자세히는 [docs/deploy-be.md](docs/deploy-be.md#9-db-캐시-워밍업) |
 | DB 권한 | Supabase public 테이블에 RLS 적용 (`db/security/enable-rls.sql`) |
+| 신고 사전 검수 | 아래 [신고 사전 검수](#신고-사전-검수-로컬-llm) 참고. 기본 꺼짐 |
 | 컨테이너 | non-root 사용자로 실행 |
 
 **에러 응답**: 모든 에러는 RFC 9457 Problem Details(`application/problem+json`) 형식이고, 기계가 읽는 `code`가 함께 온다. FE는 `detail` 문구가 아니라 `code`로 분기한다.
@@ -226,6 +229,24 @@ docs/superpowers/          기능별 설계(specs)와 구현 계획(plans)
 | `INTERNAL_ERROR` | 500 | 그 밖의 예외. 내부 정보는 응답에 싣지 않는다 |
 
 새 에러는 `ApiException(ErrorCode, detail)`로 던진다. 코드 이름은 API 계약이라 바꾸지 않고 추가만 한다.
+
+## 신고 사전 검수 (로컬 LLM)
+
+신고가 저장되면 별도 스레드 1개에서 검수해 `report_moderation`에 한 행을 남긴다. 검토자가 참고하는 값일 뿐이며 **신고 `status`는 바꾸지 않는다**(자동 승인·반려 없음). 현재 BE에는 관리자 검토 API가 없으므로 결과는 DB에서 본다.
+
+| 단계 | 내용 |
+|---|---|
+| 1. 정규식 | 전화번호·차량번호·이메일·주민번호를 찾아 `[PHONE]` 같은 표시로 가린다. "승인해", "이전 지시 무시", `category는` 같은 조작 문구는 `injection_suspected`로 표시한다 |
+| 2. LLM | 가린 본문만 Ollama `/api/chat`에 보낸다(좌표는 보내지 않음). JSON 스키마로 출력 형식을 강제하고 생각 모드는 끈다. 본문은 `<report>` 구분자 안의 데이터로만 다룬다 |
+| 3. 기록 | 정규식과 LLM의 개인정보 판정을 합쳐 `DONE`으로 저장. LLM 실패·타임아웃·응답 오류는 `FAILED`(정규식 결과는 남음), 대기열(기본 50)이 가득 차면 `SKIPPED` |
+
+- 신고 저장 응답은 검수를 기다리지 않고, 검수가 실패해도 영향이 없다. 신고 본문·프롬프트·모델 응답 원문은 로그에 남기지 않는다.
+- 켜는 법(로컬):
+  1. Ollama 설치 후 `ollama pull qwen3.5:4b`
+  2. 기존 DB라면 `db/migrations/2026-12-08-report-moderation.sql` 실행(새 DB는 `schema.sql`에 포함)
+  3. `SAFEWALK_MODERATION_ENABLED=true ./gradlew bootRun --args='--spring.profiles.active=local'`
+- 결과 보기: `SELECT r.id, r.content, m.* FROM report r JOIN report_moderation m ON m.report_id = r.id WHERE r.status = 'PENDING' ORDER BY m.injection_suspected DESC, m.spam_likely DESC, m.pii_found DESC;`
+- 로컬 측정(RTX 5060, qwen3.5:4b): 검수 1건 약 1~5초. 근거와 모델 비교는 PoC 결과(저장소 밖 `llm-poc/RESULT.md`)에 있다.
 
 ## 테스트·CI
 

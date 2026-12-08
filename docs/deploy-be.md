@@ -89,6 +89,7 @@ liveness에 `/api/health/db`를 쓰지 않는다. DB가 잠깐 끊겨도 컨테�
 
 - 모든 스크립트는 `psql "<접속 정보>" -v ON_ERROR_STOP=1 -f <파일>`로 실행한다. 운영 DB에 돌리기 전에 `pg_dump`로 백업한다
 - 2026-12-07 마이그레이션: `2026-12-07-ways-vertices-component.sql`(꼭짓점 연결 요소 컬럼), `2026-12-07-report-constraints.sql`(report 제약)
+- 2026-12-08 마이그레이션: `2026-12-08-report-moderation.sql`(신고 사전 검수 결과 표 `report_moderation`). 검수 기능(`SAFEWALK_MODERATION_ENABLED`)은 기본 꺼짐이라 실행 전에도 BE는 정상 동작한다
 - `db/legacy/`의 옛 스크립트는 실행하지 않는다
 - 적재가 끝나면 `/api/health/db/counts`로 `ways`, `ways_vertices_pgr`, `cooling_shelter`, `flood_trace` 행 수를 확인한다
 
