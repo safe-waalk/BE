@@ -1,5 +1,6 @@
 package com.safewalk.report;
 
+import com.safewalk.moderation.ReportModerationService;
 import com.safewalk.report.dto.ReportRequest;
 import com.safewalk.report.dto.ReportResponse;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -14,9 +15,11 @@ import java.util.List;
 public class ReportService {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final ReportModerationService moderationService;
 
-    public ReportService(NamedParameterJdbcTemplate jdbcTemplate) {
+    public ReportService(NamedParameterJdbcTemplate jdbcTemplate, ReportModerationService moderationService) {
         this.jdbcTemplate = jdbcTemplate;
+        this.moderationService = moderationService;
     }
 
     public ReportResponse save(ReportRequest request) {
@@ -32,7 +35,12 @@ public class ReportService {
                 .addValue("severity", request.severity())
                 .addValue("lat", request.lat())
                 .addValue("lng", request.lng());
-        return jdbcTemplate.queryForObject(sql, params, ReportService::mapRow);
+        ReportResponse saved = jdbcTemplate.queryForObject(sql, params, ReportService::mapRow);
+        // 사전 검수(꺼져 있으면 아무것도 안 함). 별도 스레드에서 돌고 실패해도 저장 응답에는 영향이 없다. 좌표는 넘기지 않는다
+        if (saved != null) {
+            moderationService.requestModeration(saved.id(), saved.content());
+        }
+        return saved;
     }
 
     /** 공개 목록. 좌표는 소수 4자리(약 10m)로 반올림해 정확한 집 위치가 드러나지 않게 한다 */
