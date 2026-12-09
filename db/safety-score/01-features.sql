@@ -27,7 +27,7 @@ CREATE TABLE way_safety_features (
     light_per_100m DOUBLE PRECISION NOT NULL, -- 간선 30m 안 보안등 수 / 100m당
     light_near_m   DOUBLE PRECISION NOT NULL, -- 가장 가까운 보안등 거리(300m 상한)
     bell_near_m    DOUBLE PRECISION NOT NULL, -- 가장 가까운 안심벨 거리(300m 상한)
-    crime_grade    DOUBLE PRECISION NOT NULL, -- 150m 안 범죄주의구역 최고 등급(0~10), 없으면 0
+    crime_grade    DOUBLE PRECISION NOT NULL, -- 간선 10m 안 범죄주의구간 최고 등급(0~10), 없으면 0. crime_zone은 등급 있는 간선의 중점이라 사실상 그 간선의 등급
     light_cnt_1km  INTEGER NOT NULL,          -- 간선 중점 1km 안 보안등 수(데이터 수록 여부 판단용)
     bell_cnt_1km   INTEGER NOT NULL           -- 간선 중점 1km 안 안심벨 수(데이터 수록 여부 판단용)
 );
@@ -40,7 +40,7 @@ SELECT w.gid,
        (SELECT COUNT(*) FROM _sf_light s WHERE ST_DWithin(s.g, l, 30)) * 100.0 / GREATEST(len, 50.0),
        COALESCE((SELECT ST_Distance(s.g, l) FROM _sf_light s WHERE ST_DWithin(s.g, l, 300) ORDER BY s.g <-> l LIMIT 1), 300.0),
        COALESCE((SELECT ST_Distance(b.g, l) FROM _sf_bell  b WHERE ST_DWithin(b.g, l, 300) ORDER BY b.g <-> l LIMIT 1), 300.0),
-       COALESCE((SELECT MAX(z.grade) FROM _sf_crime z WHERE ST_DWithin(z.g, l, 150)), 0),
+       COALESCE((SELECT MAX(z.grade) FROM _sf_crime z WHERE ST_DWithin(z.g, l, 10)), 0),
        (SELECT COUNT(*) FROM _sf_light s WHERE ST_DWithin(s.g, m, 1000)),
        (SELECT COUNT(*) FROM _sf_bell  b WHERE ST_DWithin(b.g, m, 1000))
 FROM ways w,

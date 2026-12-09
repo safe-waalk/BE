@@ -17,6 +17,7 @@ import java.util.Set;
 public class SafetyLayerQueryService {
 
     private static final int LAYER_POINT_LIMIT = 500;
+    static final int CRIME_ZONE_MIN_DISPLAY_GRADE = 5;
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
 
@@ -83,9 +84,13 @@ public class SafetyLayerQueryService {
     }
 
     private List<CrimeZonePoint> queryCrimeZone(MapSqlParameterSource params) {
+        // 범죄주의구간은 등급 있는 보행 간선마다 한 점(서울 약 21만 개)이라, 지도에는 5등급 이상만
+        // 높은 등급부터 보낸다. 건수 상한에 걸려도 가장 위험한 구간이 남는다.
         String sql = "SELECT id, ST_Y(geom) AS lat, ST_X(geom) AS lng, grade "
                 + "FROM crime_zone "
                 + "WHERE geom && ST_MakeEnvelope(:swLng, :swLat, :neLng, :neLat, 4326) "
+                + "AND grade >= " + CRIME_ZONE_MIN_DISPLAY_GRADE + " "
+                + "ORDER BY grade DESC, id "
                 + "LIMIT " + LAYER_POINT_LIMIT;
 
         return jdbcTemplate.query(sql, params, (ResultSet rs, int rowNum) -> new CrimeZonePoint(

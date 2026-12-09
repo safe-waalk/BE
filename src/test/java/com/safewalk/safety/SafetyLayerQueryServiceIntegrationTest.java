@@ -44,4 +44,17 @@ class SafetyLayerQueryServiceIntegrationTest {
         assertThat(response.cctv()).isNotEmpty();
         assertThat(response.securityLight()).isNull();
     }
+
+    @Test
+    void crimeZoneLayerReturnsOnlyHighGradesHighestFirst() {
+        // 서울 전체 범위: 실데이터든 픽스처든 높은 등급부터, 표시 기준 미만은 빠진다
+        SafetyLayerResponse response = safetyLayerQueryService.getLayers(
+                37.40, 126.73, 37.72, 127.27, Set.of("crimeZone"));
+
+        assertThat(response.crimeZone()).allSatisfy(z ->
+                assertThat(z.grade()).isGreaterThanOrEqualTo(SafetyLayerQueryService.CRIME_ZONE_MIN_DISPLAY_GRADE));
+        for (int i = 1; i < response.crimeZone().size(); i++) {
+            assertThat(response.crimeZone().get(i).grade()).isLessThanOrEqualTo(response.crimeZone().get(i - 1).grade());
+        }
+    }
 }

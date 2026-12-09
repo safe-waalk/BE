@@ -91,8 +91,10 @@ public class SafetyQueryService {
                     COALESCE((SELECT ST_Distance(ST_Transform(b.geom, 5179), p.g) FROM safety_bell b, p
                          WHERE b.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.01)
                          ORDER BY ST_Transform(b.geom, 5179) <-> p.g LIMIT 1), 300.0) AS bell_near_m,
-                    COALESCE((SELECT MAX(z.grade) FROM crime_zone z, p WHERE ST_DWithin(ST_Transform(z.geom, 5179), p.g, 150)
-                         AND z.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.01)), 0) AS crime_grade,
+                    -- 범죄주의구간은 등급 있는 보행 간선의 중점이다. 지점에서 가장 가까운 간선 중점(60m 안)의 등급을 쓴다
+                    COALESCE((SELECT z.grade FROM crime_zone z, p WHERE ST_DWithin(ST_Transform(z.geom, 5179), p.g, 60)
+                         AND z.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.01)
+                         ORDER BY ST_Transform(z.geom, 5179) <-> p.g LIMIT 1), 0) AS crime_grade,
                     (SELECT COUNT(*) FROM security_light s, p WHERE ST_DWithin(ST_Transform(s.geom, 5179), p.g, 1000)
                          AND s.geom && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), 0.015)) AS light_cnt_1km,
                     (SELECT COUNT(*) FROM safety_bell b, p WHERE ST_DWithin(ST_Transform(b.geom, 5179), p.g, 1000)
